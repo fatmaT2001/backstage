@@ -5,6 +5,20 @@ class Settings(BaseSettings):
     database_url: str
     supabase_url: str
     frontend_url: str = "http://localhost:3000"
+    livekit_url: str = ""
+    livekit_api_key: str = ""
+    livekit_api_secret: str = ""
+    openrouter_api_key: str = ""
+    openrouter_chat_model: str = "meta/muse-ember-1.1"
+    groq_api_key: str = ""
+    groq_chat_model: str = "openai/gpt-oss-120b"
+    gemini_api_key: str = ""
+    gemini_chat_model: str = "gemini-3.5-flash"
+    tavily_api_key: str = ""
+    speechmatics_api_key: str = ""
+    tts_model: str = "cartesia/sonic-3"
+    tts_voice: str = "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc"
+    tts_arabic_language: str = "ar"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

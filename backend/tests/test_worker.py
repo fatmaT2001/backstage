@@ -1,0 +1,52 @@
+"""Verify shared dispatch without opening a network connection."""
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
+
+import pytest
+
+from backstage.voice import VoiceJob
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["general", "role_playing"])
+async def test_dispatch_routes_one_session_and_refreshes_browser(kind, monkeypatch):
+    pytest.importorskip("livekit.agents")
+    from backstage import worker
+
+    job = VoiceJob(agent_type=kind, user_id=uuid4(), conversation_id=uuid4())
+    ctx = SimpleNamespace(
+        job=SimpleNamespace(metadata=job.model_dump_json()),
+        room=SimpleNamespace(local_participant=AsyncMock()),
+        connect=AsyncMock(),
+    )
+    session, agent = AsyncMock(), object()
+    builder = Mock(return_value=(session, agent))
+    monkeypatch.setitem(worker.SESSION_BUILDERS, kind, builder)
+    monkeypatch.setattr(worker.krisp, "voice_isolation", lambda: None)
+    await worker.dispatch(ctx)
+    builder.assert_called_once()
+    assert builder.call_args.args[:2] == (ctx, job)
+    await builder.call_args.args[2]()
+    ctx.room.local_participant.publish_data.assert_awaited_once_with(
+        b"changed", topic="backstage.refresh"
+    )
+    assert session.start.await_args.kwargs["agent"] is agent
+    assert (
+        session.start.await_args.kwargs["room_options"].participant_identity
+        == f"user-{job.user_id}"
+    )
+    ctx.connect.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_missing_pipeline_cannot_fall_back_to_general(monkeypatch):
+    pytest.importorskip("livekit.agents")
+    from backstage import worker
+
+    job = VoiceJob(agent_type="role_playing", user_id=uuid4(), conversation_id=uuid4())
+    monkeypatch.delitem(worker.SESSION_BUILDERS, "role_playing", raising=False)
+    ctx = SimpleNamespace(job=SimpleNamespace(metadata=job.model_dump_json()))
+    with pytest.raises(ValueError, match="Voice flow unavailable"):
+        await worker.dispatch(ctx)

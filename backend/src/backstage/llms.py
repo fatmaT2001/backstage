@@ -1,0 +1,55 @@
+"""Use the same Muse settings as Sarjy. Fall back only during generation, never tool execution."""
+
+from functools import lru_cache
+
+from backstage.config import settings
+
+
+@lru_cache
+def _model(provider: str):
+    if provider == "muse":
+        from langchain_openai import ChatOpenAI
+
+        llm = ChatOpenAI(
+            model=settings.openrouter_chat_model,
+            api_key=settings.openrouter_api_key,
+            base_url="https://openrouter.ai/api/v1",
+            max_tokens=4096,
+            timeout=25,
+            max_retries=0,
+            extra_body={"reasoning": {"effort": "low"}},
+        )
+    elif provider == "groq":
+        from langchain_groq import ChatGroq
+
+        llm = ChatGroq(
+            model=settings.groq_chat_model,
+            api_key=settings.groq_api_key,
+            reasoning_effort="low",
+            max_tokens=4096,
+            timeout=20,
+            max_retries=0,
+        )
+    else:
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        llm = ChatGoogleGenerativeAI(
+            model=settings.gemini_chat_model,
+            api_key=settings.gemini_api_key,
+            reasoning_effort="minimal",
+            timeout=20,
+            max_retries=1,
+        )
+    return llm
+
+
+def configured_models():
+    return [
+        _model(provider)
+        for provider, key in (
+            ("muse", settings.openrouter_api_key),
+            ("groq", settings.groq_api_key),
+            ("gemini", settings.gemini_api_key),
+        )
+        if key
+    ]

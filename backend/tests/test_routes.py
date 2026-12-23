@@ -44,11 +44,13 @@ def test_invalid_input_gets_the_error_shape(client):
 
 @pytest.mark.parametrize("path", ["messages", "voice"])
 def test_chat_and_voice_check_the_conversation_then_say_not_ready(client, monkeypatch, path):
+    for key in ("openrouter_api_key", "groq_api_key", "gemini_api_key", "livekit_url"):
+        monkeypatch.setattr(main.settings, key, "")
     monkeypatch.setattr(
         main.conversation_repository, "get_general", AsyncMock(return_value=SimpleNamespace())
     )
     response = client.post(f"/api/conversations/{uuid4()}/{path}", json={"content": "Hello"})
-    assert response.status_code == 501
+    assert response.status_code == 503
     assert response.json()["error"]["code"] == "AGENT_NOT_READY"
 
 

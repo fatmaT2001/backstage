@@ -7,7 +7,7 @@ import { GeneralComposer } from "../general-composer";
 import { Skeleton } from "../skeleton";
 
 export default function General() {
-  const { profile, loadFailed } = useShell();
+  const { profile, loadFailed, startConversation } = useShell();
   const [draft, setDraft] = useState("");
   const firstName = profile?.name?.trim().split(/\s+/)[0] || "there";
   return <>
@@ -25,6 +25,6 @@ export default function General() {
         </div>
       </div>
     </div>
-    <GeneralComposer draft={draft} onDraftChange={setDraft} />
+    <GeneralComposer draft={draft} onDraftChange={setDraft} submit={startConversation} />
   </>;
 }

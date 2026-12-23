@@ -8,12 +8,13 @@ import jwt
 from fastapi import Depends, FastAPI, Header, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backstage.config import settings
+from backstage.voice import create_voice_token
 from backstage.data.models import (
     ConversationType,
     Difficulty,
@@ -103,6 +104,7 @@ class ConversationCreate(BaseModel):
 
 
 class MessageCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     content: str = Field(min_length=1, max_length=20000)
 
 
@@ -322,43 +324,45 @@ async def list_messages(
 
 @app.post(
     "/api/conversations/{conversation_id}/messages",
-    responses=error_responses(401, 404, 422, 501),
+    responses={200: {"content": {"text/event-stream": {}}}, **error_responses(401, 404, 422, 503)},
+    response_class=StreamingResponse,
 )
 async def send_message(
     conversation_id: UUID,
     payload: MessageCreate,
     user_id: CurrentUser,
     session: DatabaseSession,
-) -> None:
-    """Replies come with the General Assistant. Until then this checks the conversation and
-    saves nothing."""
+) -> StreamingResponse:
+    """Stream tool progress, then the saved assistant response."""
     conversation = await conversation_repository.get_general(session, conversation_id, user_id)
     if conversation is None:
         raise not_found("Conversation")
-    raise ApiError(
-        status.HTTP_501_NOT_IMPLEMENTED,
-        ErrorCode.AGENT_NOT_READY,
-        "The General Assistant can't reply yet.",
+    if not any((settings.openrouter_api_key, settings.groq_api_key, settings.gemini_api_key)):
+        raise ApiError(503, ErrorCode.AGENT_NOT_READY, "No chat model configured.")
+    from backstage.agent.general.chat import stream_reply
+
+    await session.close()
+    return StreamingResponse(
+        stream_reply(user_id, conversation_id, payload.content),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store"},
     )
 
 
 @app.post(
     "/api/conversations/{conversation_id}/voice",
-    responses=error_responses(401, 404, 422, 501),
+    responses=error_responses(401, 404, 422, 503),
 )
 async def start_voice(
     conversation_id: UUID, user_id: CurrentUser, session: DatabaseSession
-) -> None:
-    """Voice comes with the General Assistant. Until then this checks the conversation and
-    starts nothing."""
+) -> dict[str, str]:
+    """Dispatch the general worker only into an owned chat."""
     conversation = await conversation_repository.get_general(session, conversation_id, user_id)
     if conversation is None:
         raise not_found("Conversation")
-    raise ApiError(
-        status.HTTP_501_NOT_IMPLEMENTED,
-        ErrorCode.AGENT_NOT_READY,
-        "Voice with the General Assistant isn't ready yet.",
-    )
+    if not all((settings.livekit_url, settings.livekit_api_key, settings.livekit_api_secret)):
+        raise ApiError(503, ErrorCode.AGENT_NOT_READY, "Voice is not configured.")
+    return create_voice_token(user_id, conversation_id, agent_type="general")
 
 
 @app.get("/api/agents", responses=error_responses(401))

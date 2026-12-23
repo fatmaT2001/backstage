@@ -15,7 +15,14 @@ import { SubmitButton } from "./submit-button";
 import { useToast } from "./toast";
 
 // profile and conversations are null while they load.
-type Shell = { profile: Profile | null; conversations: Conversation[] | null; loadFailed: boolean; sidebarCollapsed: boolean; openSidebar: () => void; expandSidebar: () => void };
+export type FirstTurn = { kind: "text"; content: string } | { kind: "voice" };
+type Shell = {
+  profile: Profile | null; conversations: Conversation[] | null; loadFailed: boolean;
+  sidebarCollapsed: boolean; openSidebar: () => void; expandSidebar: () => void;
+  startConversation: (turn?: FirstTurn) => Promise<void>;
+  takeFirstTurn: (id: string) => FirstTurn | undefined;
+  refreshHistory: () => void;
+};
 
 const SIDEBAR_KEY = "backstage-sidebar";
 
@@ -54,16 +61,25 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
+  // Hold the first turn in memory across the route change, never in the URL.
+  const pending = useRef<{ id: string; turn: FirstTurn } | null>(null);
+  const refreshVersion = useRef(0);
 
-  async function load() {
-    setLoadFailed(false);
-    setConversations(null);
+  async function load(quiet = false) {
+    const version = ++refreshVersion.current;
+    if (!quiet) {
+      setLoadFailed(false);
+      setConversations(null);
+    }
     try {
       const [me, list] = await Promise.all([api<Profile>("/api/me"), api<List<Conversation>>("/api/conversations")]);
+      if (version !== refreshVersion.current) return;
+      setLoadFailed(false);
       setProfile(me);
       setConversations(list.items);
     } catch (error) {
-      setLoadFailed(true);
+      if (version !== refreshVersion.current) return;
+      if (!quiet) setLoadFailed(true);
       notify(describeError(error, "Couldn’t load your conversations."));
     }
   }
@@ -72,7 +88,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     load();
     setSidebarCollapsed(localStorage.getItem(SIDEBAR_KEY) === "collapsed");
     // Google's profile picture comes with the sign-in, not from the API.
-    createClient().auth.getSession().then(({ data }) => {
+    if (!demoMode) createClient().auth.getSession().then(({ data }) => {
       const metadata = data.session?.user.user_metadata ?? {};
       setPicture(metadata.avatar_url || metadata.picture || null);
     });
@@ -99,10 +115,19 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, [accountMenuOpen]);
 
-  async function startConversation() {
+  function takeFirstTurn(id: string) {
+    if (pending.current?.id !== id) return;
+    const { turn } = pending.current;
+    pending.current = null;
+    return turn;
+  }
+
+  async function startConversation(turn?: FirstTurn) {
     setBusy("new");
     try {
       const conversation = await api<Conversation>("/api/conversations", { method: "POST", body: JSON.stringify({}) });
+      if (window.location.pathname !== pathname) return;
+      pending.current = turn ? { id: conversation.id, turn } : null;
       setConversations((items) => [conversation, ...(items ?? [])]);
       router.push(`/conversations/${conversation.id}`);
     } catch (error) {
@@ -155,7 +180,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const initial = displayName.slice(0, 1).toLocaleUpperCase();
   const deleting = conversations?.find((item) => item.id === deletingId) ?? null;
 
-  return <ShellContext.Provider value={{ profile, conversations, loadFailed, sidebarCollapsed, openSidebar: () => setSidebarOpen(true), expandSidebar: () => collapseSidebar(false) }}>
+  return <ShellContext.Provider value={{ profile, conversations, loadFailed, sidebarCollapsed, openSidebar: () => setSidebarOpen(true), expandSidebar: () => collapseSidebar(false), startConversation, takeFirstTurn, refreshHistory: () => load(true) }}>
     <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
       <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
         <div className="brand-row">
@@ -172,10 +197,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <div className="history-row">
           <h2 className="history-label">CONVERSATIONS</h2>
-          <button className="icon-button" onClick={startConversation} aria-busy={busy === "new"} disabled={conversations === null} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
+          <button className="icon-button" onClick={() => startConversation()} aria-busy={busy === "new"} disabled={conversations === null || busy === "new"} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
         </div>
         <div className="conversation-list">
-          {loadFailed && <p className="load-error" role="alert">Couldn’t load your conversations. <button onClick={load}>Try again</button></p>}
+          {loadFailed && <p className="load-error" role="alert">Couldn’t load your conversations. <button onClick={() => load()}>Try again</button></p>}
           {conversations === null && !loadFailed && <div role="status" aria-label="Loading conversations">{[0, 1, 2, 3].map((row) => <Skeleton key={row} className="skeleton-conversation" />)}</div>}
           {conversations?.length === 0 && <p className="sidebar-note">Your conversations with the General Assistant show up here.</p>}
           {conversations?.map((conversation) => <div key={conversation.id} className={`conversation-item ${pathname === `/conversations/${conversation.id}` ? "conversation-active" : ""}`} aria-busy={busy === `delete:${conversation.id}`}>

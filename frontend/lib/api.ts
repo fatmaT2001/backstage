@@ -31,7 +31,8 @@ export function describeError(error: unknown, action: string): string {
   return `${action} Please try again.`;
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiResponse(path: string, init: RequestInit = {}): Promise<Response> {
+  if (demoMode) return check(await demoFetch(path, init), init);
   const supabase = createClient();
   const { data } = await supabase.auth.getSession();
   const request = {
@@ -42,15 +43,26 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       ...init.headers,
     },
   };
-  const response = demoMode ? await demoFetch(path, request) : await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? ""}${path}`, request);
+  // All paths already include /api. Accept a bare origin and Vercel's /api alike.
+  const base = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "").replace(/\/api$/, "");
+  const response = await fetch(base + path, request);
+  if (response.status === 401) {
+    await supabase.auth.signOut({ scope: "local" });
+    window.location.assign("/auth?error=Your%20session%20has%20ended.%20Please%20sign%20in%20again.");
+  }
+  return check(response, init);
+}
+
+async function check(response: Response, init: RequestInit) {
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    console.error(`${init.method ?? "GET"} ${path} failed: ${response.status}`, body);
-    if (response.status === 401) {
-      await supabase.auth.signOut({ scope: "local" });
-      window.location.assign("/auth?error=Your%20session%20has%20ended.%20Please%20sign%20in%20again.");
-    }
+    console.error(`${init.method ?? "GET"} failed: ${response.status}`);
     throw new ApiError(response.status, body.error?.code ?? null, body.error?.message ?? "");
   }
+  return response;
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await apiResponse(path, init);
   return response.status === 204 ? (undefined as T) : response.json();
 }
