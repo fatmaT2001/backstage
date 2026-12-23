@@ -6,6 +6,50 @@ html,body{margin:0;height:100%;background:var(--paper);color:var(--ink);font-fam
 button,a,textarea{font:inherit}
 button{color:inherit}
 
+.preview {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 24px;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 30%, #fff6df, transparent 52%), var(--paper);
+}
+.spotlight { width: min(54vw, 235px); }
+.preview h1 {
+  font: 400 clamp(56px, 13vw, 116px)/1 var(--serif);
+  letter-spacing: -.045em;
+  margin: 14px 0 0;
+}
+.preview h1 span { color: #ba8051; }
+.tagline {
+  color: var(--green-dark);
+  font: italic 400 clamp(24px, 5vw, 38px)/1.16 var(--serif);
+  margin: 12px 0 0;
+  text-wrap: balance;
+}
+.intro {
+  max-width: 430px;
+  color: #576259;
+  font-size: 16px;
+  line-height: 1.65;
+  margin: 24px 0 32px;
+  text-wrap: pretty;
+}
+.coming-soon {
+  border-radius: 32px;
+  background: #e9eee2;
+  color: var(--green-dark);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .15em;
+  text-transform: uppercase;
+  margin: 0;
+  padding: 10px 18px;
+}
+
 [aria-busy=true]{opacity:.5;cursor:progress;pointer-events:none;transition:opacity .15s}
 .toasts{position:fixed;right:20px;bottom:20px;z-index:60;display:flex;flex-direction:column;gap:8px;max-width:min(380px,calc(100vw - 40px));pointer-events:none}
 .toast{display:flex;align-items:flex-start;gap:10px;padding:11px 12px 11px 14px;border-radius:9px;background:#f8eae5;color:#8a4f43;border:1px solid #efd6cd;box-shadow:0 8px 24px #20261b1f;font-size:12.5px;line-height:1.5;pointer-events:auto;}
