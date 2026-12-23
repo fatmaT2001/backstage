@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -48,3 +49,24 @@ class ConversationRepository:
         await session.delete(conversation)
         await session.commit()
         return True
+
+    async def update_title(
+        self, session: AsyncSession, conversation_id: UUID, user_id: UUID, title: str
+    ) -> Conversation | None:
+        conversation = await self.get_general(session, conversation_id, user_id)
+        if conversation is None:
+            return None
+        conversation.title = title
+        await session.commit()
+        await session.refresh(conversation)
+        return conversation
+
+    async def update_summary(
+        self, session: AsyncSession, conversation_id: UUID, summary: str, summarized_until: datetime
+    ) -> None:
+        conversation = await session.get(Conversation, conversation_id)
+        if conversation is None:
+            return
+        conversation.summary = summary
+        conversation.summarized_until = summarized_until
+        await session.commit()

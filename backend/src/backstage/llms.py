@@ -53,3 +53,20 @@ def configured_models():
         )
         if key
     ]
+
+
+def single_call_model():
+    """For single calls outside the agent loop: titles and summaries. Groq first keeps them off
+    OpenRouter's request limit."""
+    models = [
+        _model(provider)
+        for provider, key in (
+            ("groq", settings.groq_api_key),
+            ("gemini", settings.gemini_api_key),
+            ("muse", settings.openrouter_api_key),
+        )
+        if key
+    ]
+    if not models:
+        raise RuntimeError("No chat model configured")
+    return models[0].with_fallbacks(models[1:]) if len(models) > 1 else models[0]

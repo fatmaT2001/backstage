@@ -35,7 +35,6 @@ class Message(Base):
     role: Mapped[MessageRole] = mapped_column(text_choice(MessageRole), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     modality: Mapped[MessageModality] = mapped_column(text_choice(MessageModality), nullable=False)
-    # The assistant's tool calls with their arguments. Never sent to the browser.
     tool_calls: Mapped[list[dict]] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )

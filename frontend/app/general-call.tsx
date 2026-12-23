@@ -1,57 +1,72 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { LiveKitRoom, RoomAudioRenderer, StartAudio, useDataChannel, useLocalParticipant, useRoomContext, useVoiceAssistant } from "@livekit/components-react";
-import { RoomEvent } from "livekit-client";
+import { useEffect, useState, type RefObject } from "react";
+import { useDataChannel, useLocalParticipant, useTranscriptions, useVoiceAssistant } from "@livekit/components-react";
 import { Mic, MicOff, PhoneOff } from "lucide-react";
+import { messageTime } from "@/lib/time";
+import { toolStatus } from "@/lib/tool-status";
 import { BackstageAvatar } from "./backstage-avatar";
+import { useToast } from "./toast";
 
 export type VoiceConnection = { url: string; token: string };
-type Controls = { refresh: () => void; end: (reason?: string) => void };
+export type TypedLine = { text: string; at: number };
+export type CallLine = { role: "user" | "assistant"; text: string; at: number };
 
-const micError = "Can’t use your microphone. Check browser permissions and try again.";
+export const micError = "Can’t use your microphone. Check browser permissions and try again.";
 
-function Controls({ refresh, end }: Controls) {
-  const room = useRoomContext();
-  const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
+const stateLabel: Record<string, string> = {
+  listening: "I’m listening",
+  thinking: "Thinking",
+  speaking: "Speaking",
+};
+
+export function VoiceControls({ onEnd }: { onEnd: () => void }) {
   const { state } = useVoiceAssistant();
-  const [changing, setChanging] = useState(false);
-  useDataChannel("backstage.refresh", refresh);
-  useEffect(() => {
-    const left = () => end();
-    room.on(RoomEvent.ParticipantDisconnected, left);
-    return () => { room.off(RoomEvent.ParticipantDisconnected, left); };
-  }, [room, end]);
+  const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
+  const notify = useToast();
+  const label = stateLabel[state] ?? "Connecting…";
 
-  async function toggle() {
-    setChanging(true);
-    try { await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled); }
-    catch { end(micError); }
-    finally { setChanging(false); }
+  async function toggleMicrophone() {
+    try {
+      await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
+    } catch {
+      notify(micError);
+    }
   }
-  const label = state === "speaking" ? "Speaking" : state === "thinking" ? "Thinking…" : state === "listening" ? "I’m listening" : "Connecting…";
-  return <>
-    <RoomAudioRenderer />
-    <StartAudio className="icon-button enable-playback" label="Enable audio" />
-    <div className="voice-card">
-      <BackstageAvatar size={44} />
-      <div className="voice-card-copy" role="status">
-        <div className="voice-card-title">{label}</div>
-        <p>{isMicrophoneEnabled ? "Take your time. I’m right here." : "Your microphone is off."}</p>
-      </div>
-      <button className="icon-button" onClick={toggle} disabled={changing} aria-label={isMicrophoneEnabled ? "Mute" : "Unmute"}>
-        {isMicrophoneEnabled ? <Mic size={18} /> : <MicOff size={18} />}
-      </button>
-      <button className="mic-button" style={{background:"#a44636"}} onClick={() => end()} aria-label="End voice conversation"><PhoneOff size={17}/></button>
-    </div>
+
+  return <div className="voice-card voice-card-live">
+    <BackstageAvatar size={44} />
+    <div className="voice-card-copy"><div className="voice-card-title">{label}<span className="live-indicator" /></div><p>{isMicrophoneEnabled ? "Take your time. I’m right here." : "Your microphone is muted."}</p></div>
+    <button className="voice-control" onClick={toggleMicrophone} aria-label={isMicrophoneEnabled ? "Mute" : "Unmute"}>{isMicrophoneEnabled ? <Mic size={17} /> : <MicOff size={17} />}</button>
+    <button className="mic-button mic-active" onClick={onEnd} aria-label="End voice conversation"><PhoneOff size={17} /></button>
+  </div>;
+}
+
+/**
+ * What has been said and typed in the current call, until the saved messages replace it, and
+ * what Backstage is doing while it thinks. `keep` holds the latest lines, so they can stay on
+ * screen after the call ends.
+ */
+export function LiveTranscript({ typed, keep }: { typed: TypedLine[]; keep: RefObject<CallLine[]> }) {
+  const lines: CallLine[] = [
+    ...useTranscriptions().map((item) => ({ role: item.participantInfo.identity.startsWith("user-") ? "user" as const : "assistant" as const, text: item.text, at: item.streamInfo.timestamp })),
+    ...typed.map((item) => ({ role: "user" as const, text: item.text, at: item.at })),
+  ].filter((line) => line.text.trim()).sort((a, b) => a.at - b.at);
+  useEffect(() => {
+    keep.current = lines;
+  });
+  const { state } = useVoiceAssistant();
+  const [tool, setTool] = useState("");
+  useDataChannel("tool", (message) => setTool(new TextDecoder().decode(message.payload)));
+  const status = state === "thinking" ? toolStatus[tool] ?? "Thinking…" : null;
+  return <>{lines.map((line, index) => <article key={index} className={`message message-${line.role}`}>
+    {line.role === "assistant" ? <><div className="message-avatar"><BackstageAvatar size={30} /></div><div className="message-body"><div className="message-author">Backstage <time>· {messageTime(new Date(line.at).toISOString())}</time></div><p className="message-text" dir="auto">{line.text}</p></div></> : <div className="user-message"><div className="user-bubble" dir="auto">{line.text}</div><time className="message-time">{messageTime(new Date(line.at).toISOString())}</time></div>}
+  </article>)}
+    {status && <article className="message message-assistant status-message"><div className="message-avatar"><BackstageAvatar size={30} /></div><div className="message-body"><div className="message-author">Backstage</div><p className="status-line" role="status">{status}</p></div></article>}
   </>;
 }
 
-export function GeneralCall({ connection, end, refresh }: {connection: VoiceConnection} & Controls) {
-  return <LiveKitRoom serverUrl={connection.url} token={connection.token} audio video={false}
-      onDisconnected={() => end()}
-      onMediaDeviceFailure={() => end(micError)}
-      onError={error => end(error.name === "NotAllowedError" ? micError : "Couldn’t connect to voice. Please try again.")}>
-    <Controls refresh={refresh} end={end}/>
-  </LiveKitRoom>;
+export function CallUpdates({ onChange }: { onChange: () => void }) {
+  useDataChannel("backstage.refresh", onChange);
+  return null;
 }

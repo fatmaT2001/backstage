@@ -30,6 +30,7 @@ class Conversation(Base):
     type: Mapped[ConversationType] = mapped_column(text_choice(ConversationType), nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False, default="New conversation")
     summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    summarized_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

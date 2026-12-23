@@ -172,6 +172,14 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .soon-tag{border-radius:20px;background:#f6ead9;color:#8d6236;font-size:8.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:2px 7px}
 .mic-button{width:42px;height:42px;flex:none;border:0;border-radius:50%;display:grid;place-items:center;background:#647b61;color:#fff;cursor:pointer;box-shadow:0 3px 8px #40584024}
 .mic-button:disabled{cursor:default}
+.mic-active{background:#ad7963}
+.voice-card-live{background:linear-gradient(105deg,#f4f4e9,#edf1e5);border-color:#d6ddce}
+.live-indicator{width:6px;height:6px;border-radius:50%;background:#b7b9a1}
+.voice-card-live .live-indicator{background:#93a77f;box-shadow:0 0 0 4px #93a77f22}
+@media(prefers-reduced-motion:no-preference){.voice-card-live .live-indicator{animation:call-pulse 1.6s ease-in-out infinite}}
+@keyframes call-pulse{50%{box-shadow:0 0 0 7px #93a77f10}}
+.voice-control{width:36px;height:36px;flex:none;border:1px solid #d6ddce;border-radius:50%;display:grid;place-items:center;background:#fff;color:#4f624e;cursor:pointer}
+.voice-control:hover{background:#f3f3ed}
 .audio-mark{color:#9a9e8b;display:grid;place-items:center;width:26px}
 .composer-footnote{color:#aaa99f;font-size:10px;padding:10px 3px 0}
 .footnote-sparkle{color:#9aa487;margin-left:3px}
@@ -189,6 +197,12 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .user-bubble{padding:12px 16px;border-radius:15px 15px 3px 15px;background:#edf0e8;color:#485548;line-height:1.6;white-space:pre-wrap}
 .message-time{font-size:10px;color:#aaa99d}
 .message-text,.user-bubble{unicode-bidi:plaintext;text-align:start}
+.status-message{animation:status-in .2s ease-out .3s both}
+@keyframes status-in{from{opacity:0;transform:translateY(4px)}}
+.status-line{display:inline-flex;align-items:center;gap:7px;margin:8px 0 0;padding:4px 11px 4px 9px;border-radius:999px;background:var(--cream);color:#7d8277;font-size:11.5px;font-style:italic}
+.status-line::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--green);animation:status-dot 1.2s ease-in-out infinite}
+@keyframes status-dot{50%{opacity:.25;transform:scale(.7)}}
+@media(prefers-reduced-motion:reduce){.status-message,.status-line::before{animation:none}.status-line::before{opacity:.6}}
 
 /* My Agents */
 .agents,.agent-details,.session-details{width:min(1080px,100%);margin:0 auto;padding:32px 28px 56px}

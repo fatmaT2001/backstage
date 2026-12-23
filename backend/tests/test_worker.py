@@ -1,7 +1,7 @@
 """Verify shared dispatch without opening a network connection."""
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -28,7 +28,9 @@ async def test_session_starts_only_after_room_connection(monkeypatch):
         job=SimpleNamespace(metadata=job.model_dump_json()), room=room, connect=connect
     )
     session = SimpleNamespace(start=AsyncMock(side_effect=start))
-    monkeypatch.setitem(worker.SESSION_BUILDERS, "general", Mock(return_value=(session, object())))
+    monkeypatch.setitem(
+        worker.SESSION_BUILDERS, "general", AsyncMock(return_value=(session, object()))
+    )
     monkeypatch.setattr(worker.krisp, "voice_isolation", lambda: None)
     await worker.dispatch(ctx)
     session.start.assert_awaited_once()
@@ -46,8 +48,8 @@ async def test_dispatch_routes_one_session_and_refreshes_browser(kind, monkeypat
         room=SimpleNamespace(local_participant=AsyncMock()),
         connect=AsyncMock(),
     )
-    session, agent = AsyncMock(), object()
-    builder = Mock(return_value=(session, agent))
+    session, agent = AsyncMock(), AsyncMock()
+    builder = AsyncMock(return_value=(session, agent))
     monkeypatch.setitem(worker.SESSION_BUILDERS, kind, builder)
     monkeypatch.setattr(worker.krisp, "voice_isolation", lambda: None)
     await worker.dispatch(ctx)
@@ -63,6 +65,16 @@ async def test_dispatch_routes_one_session_and_refreshes_browser(kind, monkeypat
         == f"user-{job.user_id}"
     )
     ctx.connect.assert_awaited_once()
+    text_input = session.start.await_args.kwargs["room_options"].text_input
+    if kind == "role_playing":
+        assert text_input is False
+    else:
+        event = SimpleNamespace(text="hello", participant=SimpleNamespace(identity="someone-else"))
+        await text_input.text_input_cb(session, event)
+        agent.handle_text.assert_not_awaited()
+        event.participant.identity = f"user-{job.user_id}"
+        await text_input.text_input_cb(session, event)
+        agent.handle_text.assert_awaited_once_with("hello")
 
 
 @pytest.mark.asyncio

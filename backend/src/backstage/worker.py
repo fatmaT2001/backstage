@@ -1,6 +1,6 @@
 """One LiveKit entry point for Backstage voice sessions."""
 
-from livekit.agents import AgentServer, JobContext, JobProcess, cli, room_io
+from livekit.agents import AgentServer, AgentSession, JobContext, JobProcess, cli, room_io
 from livekit.plugins import krisp, silero
 
 from backstage.agent.general.assistant import build_session as general_session
@@ -33,14 +33,23 @@ async def dispatch(ctx: JobContext) -> None:
     async def refresh() -> None:
         await ctx.room.local_participant.publish_data(b"changed", topic="backstage.refresh")
 
-    session, agent = build_session(ctx, job, refresh)
+    session, agent = await build_session(ctx, job, refresh)
+
+    async def typed_turn(session: AgentSession, event: room_io.TextInputEvent) -> None:
+        if event.participant and event.participant.identity == f"user-{job.user_id}":
+            await agent.handle_text(event.text)
+
     await ctx.connect()
     await session.start(
         agent=agent,
         room=ctx.room,
         room_options=room_io.RoomOptions(
             participant_identity=f"user-{job.user_id}",
-            text_input=False,
+            text_input=(
+                room_io.TextInputOptions(text_input_cb=typed_turn)
+                if job.agent_type == "general"
+                else False
+            ),
             delete_room_on_close=True,
             audio_input=room_io.AudioInputOptions(noise_cancellation=krisp.voice_isolation()),
         ),

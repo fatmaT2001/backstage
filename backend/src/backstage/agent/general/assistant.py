@@ -1,134 +1,183 @@
-"""Voice transport for the same persisted assistant turns as chat."""
+"""The General Assistant on a call, in LiveKit's pattern for LangChain agents: LiveKit's chat context
+holds the call's conversation, and the agent (graph.py) answers each turn from it.
+
+The call starts from the conversation's summary and saved messages, and every message is saved as
+it is committed, so typed chat and later calls pick up where the call ended.
+"""
 
 import asyncio
 import logging
 import re
-from collections.abc import Awaitable, Callable
-from uuid import UUID
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any
 
 from livekit.agents import (
     Agent,
     AgentSession,
+    ChatContext,
+    ConversationItemAddedEvent,
+    ErrorEvent,
     JobContext,
     TurnHandlingOptions,
-    UserStateChangedEvent,
+    UserInputTranscribedEvent,
     inference,
     llm,
 )
+from livekit.plugins import langchain
 
-from backstage.agent.general.chat import run_turn
-from backstage.agent.general.history import save_reply
+from backstage.agent.general.consent import asked_to_delete, stream_answer, without_question
+from backstage.agent.general.context import GeneralContext
+from backstage.agent.general.graph import get_graph, to_messages
 from backstage.agent.general.speech import make_stt
+from backstage.agent.general.summary import SUMMARIZE_AFTER, summarize_old_messages
 from backstage.config import settings
+from backstage.data.models import MessageModality, MessageRole
+from backstage.data.repositories.conversations import ConversationRepository
+from backstage.data.repositories.messages import MessageRepository
+from backstage.data.session import SessionFactory
+from backstage.errors import Failure, failure_of, is_rate_limited
 from backstage.voice import VoiceJob
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("backstage.voice")
+
+conversation_repository = ConversationRepository()
+message_repository = MessageRepository()
+
 ARABIC = re.compile(r"[\u0600-\u06ff]")
 
-ANNOUNCEMENTS = {
-    "list_agents": ("Let me check your agents.", "هراجع شخصيات التدريب عندك."),
-    "manage_agents": ("I'll check your request now.", "هراجع طلبك دلوقتي."),
-    "get_training_sessions": ("Let me check your sessions.", "هراجع جلسات التدريب."),
-    "update_memory": ("Let me update your preferences.", "هحدّث تفضيلاتك."),
-    "search_web": ("I'll look that up.", "هدوّر على المعلومة دي."),
+SORRY = {
+    Failure.RATE_LIMITED: (
+        "I'm getting a lot of requests right now. Give me a minute, then ask me again.",
+        "عندي طلبات كتير دلوقتي. استنى دقيقة وقولي تاني.",
+    ),
+    Failure.FAILED: (
+        "Sorry, something went wrong on my side. Could you say that again?",
+        "معلش، حصلت مشكلة عندي. ممكن تقولي تاني؟",
+    ),
 }
 
+CHANGES = {"manage_agents", "update_memory"}
 
-class GeneralAssistant(Agent):
+
+def speech_language(text: str) -> str:
+    return settings.tts_arabic_language if ARABIC.search(text) else "en"
+
+
+class GeneralAgent(Agent):
     def __init__(
-        self, user_id: UUID, conversation_id: UUID, refresh: Callable[[], Awaitable[None]]
+        self,
+        context: GeneralContext,
+        summary: str,
+        chat_ctx: ChatContext,
+        steps: dict[str, list[dict]],
+        show_tool: Callable[[str], Awaitable[None]],
+        refresh: Callable[[], Awaitable[None]],
     ) -> None:
-        super().__init__(instructions="")
-        self.user_id = user_id
-        self.conversation_id = conversation_id
+        super().__init__(
+            instructions="",
+            chat_ctx=chat_ctx,
+            llm=langchain.LLMAdapter(graph=get_graph(), context=context),
+        )
+        self.context = context
+        self.summary = summary
+        self.summarized = 0
+        self.steps = steps
+        self.last_steps: list[dict] = []
+        self.show_tool = show_tool
         self.refresh = refresh
+        self.typed: list[str] = []
 
-    async def on_user_turn_completed(
-        self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage
-    ) -> None:
-        text = (new_message.text_content or "").strip()
-        if not text:
-            raise llm.StopResponse()
-        arabic = bool(ARABIC.search(text))
-        session = self.session
-        session.tts.update_options(language=settings.tts_arabic_language if arabic else "en")
-        interrupted = False
+    async def handle_text(self, text: str) -> None:
+        """A message typed during the call, answered like a spoken one."""
+        self.typed.append(text)
+        self.session.tts.update_options(language=speech_language(text))
+        await self.session.interrupt()
+        self.session.generate_reply(user_input=text)
 
-        def on_state(event: UserStateChangedEvent) -> None:
-            nonlocal interrupted
-            if event.new_state == "speaking":
-                interrupted = True
-
-        def check_turn() -> None:
-            if interrupted or session.user_state == "speaking":
-                raise llm.StopResponse()
-
-        async def before_tool(name: str) -> None:
-            check_turn()
-            phrases = ANNOUNCEMENTS.get(name, ("One moment.", "لحظة واحدة."))
-            # Await only this new utterance. No parent LLM speech owns the turn.
-            handle = session.say(
-                phrases[int(arabic)], add_to_chat_ctx=False, allow_interruptions=True
-            )
-            try:
-                await asyncio.wait_for(handle.wait_for_playout(), timeout=15)
-            except (TimeoutError, asyncio.CancelledError):
-                handle.interrupt()
-                raise
-            if handle.interrupted or handle.exception() is not None:
-                raise llm.StopResponse()
-            check_turn()
-
-        session.on("user_state_changed", on_state)
+    async def llm_node(
+        self, chat_ctx: llm.ChatContext, tools: list, model_settings: Any
+    ) -> AsyncIterator[str]:
+        items = [
+            item
+            for item in chat_ctx.messages()
+            if item.role in ("user", "assistant") and item.text_content
+        ][self.summarized :]
+        if not items:
+            return
+        messages = [
+            message
+            for item in items
+            for message in to_messages(item.role, item.text_content, self.steps.get(item.id, []))
+        ]
+        asked = None
+        if len(items) > 1 and items[-2].role == "assistant":
+            asked = asked_to_delete(self.steps.get(items[-2].id, []))
+        self.last_steps = []
+        spoke = False
         try:
-            reply, steps = await run_turn(
-                self.user_id, self.conversation_id, text, channel="voice", before_tool=before_tool
-            )
-            check_turn()
-            if reply:
-                session.tts.update_options(
-                    language=settings.tts_arabic_language if ARABIC.search(reply) else "en"
-                )
-                handle = session.say(reply, allow_interruptions=True)
-                await handle.wait_for_playout()
-                if handle.exception() is not None:
-                    raise llm.StopResponse()
-                # LiveKit attaches the synchronized, possibly truncated transcript to
-                # this speech's handle. Never persist the unplayed model draft.
-                for item in handle.chat_items:
-                    if item.type != "message" or item.role != "assistant":
-                        continue
-                    spoken = (item.text_content or "").strip()
-                    if not spoken:
-                        continue
-                    complete = (
-                        not interrupted
-                        and not handle.interrupted
-                        and not item.interrupted
-                        and spoken == reply.strip()
-                    )
-                    if not complete:
-                        steps = [step for step in steps if "confirmation_required" not in step]
-                    await save_reply(self.user_id, self.conversation_id, "voice", spoken, steps)
-        except llm.StopResponse:
-            raise
-        except Exception as exc:  # noqa: BLE001 - keep the call open without disclosing provider details
-            logger.error("Voice turn failed (%s)", type(exc).__name__)
-            check_turn()
-            session.say("ممكن تقولي تاني؟" if arabic else "Sorry, could you say that again?")
-        finally:
-            session.off("user_state_changed", on_state)
-            try:
-                await asyncio.wait_for(self.refresh(), timeout=2)
-            except Exception as exc:  # noqa: BLE001 - keep the call open without disclosing provider details
-                logger.warning("Page refresh failed (%s)", type(exc).__name__)
-        # Suppress the default reply. This hook already owns the response.
-        raise llm.StopResponse()
+            async for event in stream_answer(messages, self.summary, self.context, asked):
+                if event["type"] == "text":
+                    spoke = True
+                    yield event["text"]
+                elif event["type"] == "tool_start":
+                    await self.show_tool(event["name"])
+                elif event["type"] == "tool_end":
+                    await self.show_tool("")
+                    if event["ok"] and event["name"] in CHANGES:
+                        await self.refresh()
+                elif event["type"] == "steps":
+                    self.last_steps = event["steps"]
+        except Exception as error:
+            failure = failure_of(error)
+            if failure is Failure.RATE_LIMITED:
+                logger.warning("[voice] every model is rate limited: %s", error)
+            else:
+                logger.exception("[voice] answer failed")
+            if not spoke:
+                yield SORRY[failure][int(bool(ARABIC.search(items[-1].text_content)))]
 
 
-def build_session(
+async def build_session(
     ctx: JobContext, job: VoiceJob, refresh: Callable[[], Awaitable[None]]
-) -> tuple[AgentSession, Agent]:
+) -> tuple[AgentSession, GeneralAgent]:
+    async with SessionFactory() as db:
+        conversation = await conversation_repository.get_general(
+            db, job.conversation_id, job.user_id
+        )
+        if conversation is None:
+            raise LookupError("Unknown conversation")
+        rows = await message_repository.list_after(
+            db, job.conversation_id, conversation.summarized_until
+        )
+        summary = conversation.summary
+    chat_ctx = ChatContext.empty()
+    steps = {}
+    for row in rows:
+        steps[chat_ctx.add_message(role=str(row.role), content=row.content).id] = row.tool_calls
+
+    async def show_tool(name: str) -> None:
+        try:
+            await ctx.room.local_participant.publish_data(
+                name.encode(), topic="tool", reliable=True
+            )
+        except Exception:
+            logger.exception("[voice] tool status message failed")
+
+    async def changed() -> None:
+        try:
+            await refresh()
+        except Exception:
+            logger.exception("[voice] refresh message failed")
+
+    agent = GeneralAgent(
+        GeneralContext(job.user_id, job.conversation_id, channel="voice"),
+        summary,
+        chat_ctx,
+        steps,
+        show_tool,
+        changed,
+    )
+
     session = AgentSession(
         vad=ctx.proc.userdata["vad"],
         stt=make_stt(),
@@ -145,4 +194,70 @@ def build_session(
             preemptive_generation={"enabled": False},
         ),
     )
-    return session, GeneralAssistant(job.user_id, job.conversation_id, refresh)
+
+    @session.on("error")
+    def _on_error(event: ErrorEvent) -> None:
+        kind = "rate limited" if is_rate_limited(event.error) else "failed"
+        logger.error("[voice] %s %s: %s", type(event.source).__name__, kind, event.error)
+
+    @session.on("user_input_transcribed")
+    def _on_transcript(event: UserInputTranscribedEvent) -> None:
+        if event.is_final:
+            session.tts.update_options(language=speech_language(event.transcript))
+
+    save_lock = asyncio.Lock()
+    saves: set[asyncio.Task] = set()
+
+    async def save(
+        role: MessageRole, modality: MessageModality, content: str, steps: list[dict]
+    ) -> None:
+        async with save_lock, SessionFactory() as db:
+            await message_repository.create(
+                db, job.conversation_id, job.user_id, role, modality, content, steps
+            )
+
+    unsummarized = len(rows)
+    folding: asyncio.Task | None = None
+
+    async def fold() -> None:
+        nonlocal unsummarized
+        await asyncio.gather(*saves, return_exceptions=True)
+        folded = await summarize_old_messages(job.conversation_id)
+        if folded:
+            agent.summary, count = folded
+            agent.summarized += count
+            unsummarized -= count
+
+    @session.on("conversation_item_added")
+    def _on_item(event: ConversationItemAddedEvent) -> None:
+        nonlocal unsummarized, folding
+        item = event.item
+        if item.type == "message" and item.role in ("user", "assistant") and item.text_content:
+            steps = []
+            modality = MessageModality.VOICE
+            if item.role == "assistant":
+                steps, agent.last_steps = agent.last_steps, []
+                if item.interrupted:
+                    steps = without_question(steps)
+                agent.steps[item.id] = steps
+            elif item.text_content in agent.typed:
+                agent.typed.remove(item.text_content)
+                modality = MessageModality.TEXT
+            task = asyncio.create_task(
+                save(MessageRole(item.role), modality, item.text_content, steps)
+            )
+            saves.add(task)
+            task.add_done_callback(saves.discard)
+            unsummarized += 1
+            running = folding is not None and not folding.done()
+            if item.role == "assistant" and unsummarized > SUMMARIZE_AFTER and not running:
+                folding = asyncio.create_task(fold())
+
+    async def finish(_reason: str) -> None:
+        if folding:
+            await asyncio.gather(folding, return_exceptions=True)
+        await asyncio.gather(*saves, return_exceptions=True)
+        await summarize_old_messages(job.conversation_id)
+
+    ctx.add_shutdown_callback(finish)
+    return session, agent

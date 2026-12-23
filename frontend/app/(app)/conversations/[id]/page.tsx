@@ -1,151 +1,211 @@
 ﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
+import { LiveKitRoom, RoomAudioRenderer } from "@livekit/components-react";
+import { Room } from "livekit-client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { api, ApiError, describeError, type List, type Message } from "@/lib/api";
-import { sendMessage } from "@/lib/general-stream";
+import { api, ApiError, describeError, streamEvents, type Conversation, type List, type Message } from "@/lib/api";
+import { toolStatus } from "@/lib/tool-status";
 import { Topbar, useShell, type FirstTurn } from "../../../app-shell";
 import { BackstageAvatar } from "../../../backstage-avatar";
 import { GeneralComposer } from "../../../general-composer";
-import type { VoiceConnection } from "../../../general-call";
+import { CallUpdates, LiveTranscript, micError, type CallLine, type TypedLine, type VoiceConnection } from "../../../general-call";
 import { Skeleton } from "../../../skeleton";
 import { Transcript } from "../../../transcript";
 import { useToast } from "../../../toast";
 
-const actions: Record<string,string> = {
-  search_web: "Looking this up…", manage_agents: "Updating your agents…",
-  update_memory: "Updating memory…", list_agents: "Checking your agents…",
-  get_training_sessions: "Checking your practice history…",
-};
+const changingTools = new Set(["manage_agents", "update_memory"]);
 
 export default function GeneralConversation() {
   const { id } = useParams<{ id: string }>();
   return <Thread key={id} id={id} />;
 }
 
-function Thread({ id }: {id:string}) {
-  const { conversations, takeFirstTurn, refreshHistory } = useShell();
+function Thread({ id }: { id: string }) {
+  const { conversations, takeFirstTurn, refreshHistory, upsertConversation } = useShell();
   const notify = useToast();
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [failed, setFailed] = useState<"missing" | "error" | null>(null);
   const [draft, setDraft] = useState("");
-  const [status, setStatus] = useState("");
-  const [connection, setConnection] = useState<VoiceConnection>();
-  const current = useRef<AbortController | null>(null);
-  const calling = useRef(false);
-  const loadVersion = useRef(0);
-  const scroll = useRef<HTMLDivElement>(null);
+  const [sending, setSending] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [voice, setVoice] = useState<VoiceConnection | null>(null);
+  const [typedInCall, setTypedInCall] = useState<TypedLine[]>([]);
+  const [room] = useState(() => new Room());
+  const opening = useRef(0);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const callLines = useRef<CallLine[]>([]);
 
-  async function load(initial = false) {
-    const version = ++loadVersion.current;
-    if (initial) setFailed(null);
+  async function openConversation() {
+    const version = ++opening.current;
+    setFailed(null);
     try {
-      const list = await api<List<Message>>(`/api/conversations/${id}/messages`);
-      if (version !== loadVersion.current) return;
-      setMessages(list.items);
-      const first = initial && takeFirstTurn(id);
+      const loaded = await api<List<Message>>(`/api/conversations/${id}/messages`);
+      if (version !== opening.current) return;
+      setMessages(loaded.items);
+      const first = takeFirstTurn(id);
       if (first) void submit(first);
     } catch (error) {
-      if (version !== loadVersion.current) return;
-      if (initial) setFailed(error instanceof ApiError && error.status === 404 ? "missing" : "error");
-      else notify(describeError(error,"Couldn’t refresh this conversation."));
+      if (version !== opening.current) return;
+      setFailed(error instanceof ApiError && error.status === 404 ? "missing" : "error");
     }
   }
 
   useEffect(() => {
-    void load(true);
+    void openConversation();
     return () => {
-      ++loadVersion.current;
-      current.current?.abort();
-      calling.current = false;
+      ++opening.current;
     };
   }, [id]);
 
   useEffect(() => {
-    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [messages, status]);
+    const list = messagesRef.current;
+    if (!list) return;
+    const view = list.parentElement!;
+    const observer = new ResizeObserver(() => view.scrollTo({ top: view.scrollHeight }));
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
 
-  function refresh() {
-    void load();
-    refreshHistory();
-  }
-
-  function end(reason?:string) {
-    if (!calling.current) return;
-    calling.current = false;
-    setConnection(undefined);
-    if (reason) notify(reason);
-    refresh();
+  async function refreshTitle(messageCount: number) {
+    const title = conversations?.find((item) => item.id === id)?.title ?? "New conversation";
+    if (messageCount < 2 || (messageCount > 8 && title !== "New conversation")) return;
+    upsertConversation(await api<Conversation>(`/api/conversations/${id}/title`, { method: "POST" }));
   }
 
   async function submit(turn: FirstTurn) {
-    if (current.current || calling.current) return;
-    const controller = new AbortController();
-    const signal = controller.signal;
-    current.current = controller;
+    if (turn.kind === "voice") await startCall();
+    else await sendMessage(turn.content);
+  }
+
+  async function sendMessage(text: string) {
+    if (!text || sending) return;
+    setDraft("");
+    if (voice) {
+      try {
+        await room.localParticipant.sendText(text, { topic: "lk.chat" });
+        setTypedInCall((lines) => [...lines, { text, at: Date.now() }]);
+      } catch {
+        setDraft(text);
+        notify("Couldn’t send your message. Try again.");
+      }
+      return;
+    }
+    setSending(true);
+    setStatus("Thinking…");
+    const pending: Message = { id: "pending", conversation_id: id, role: "user", content: text, modality: "text", created_at: new Date().toISOString(), key: crypto.randomUUID() };
+    const replyKey = crypto.randomUUID();
+    let typing: ReturnType<typeof setInterval> | undefined;
+    setMessages((items) => [...(items ?? []), pending]);
     try {
-      if (turn.kind === "voice") {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          notify("Microphone access requires HTTPS or localhost.");
-          return;
+      let answer = "";
+      let shown = 0;
+      let streaming = true;
+      let typed = () => {};
+      const allTyped = new Promise<void>((resolve) => (typed = resolve));
+      let waitingOn: string | null = "Thinking…";
+      let shownStatus: string | null = "Thinking…";
+      const showStatus = (next: string | null) => {
+        if (next !== shownStatus) setStatus((shownStatus = next));
+      };
+      typing = setInterval(() => {
+        if (shown < answer.length) {
+          shown = Math.min(answer.length, shown + Math.max(2, Math.ceil((answer.length - shown) / 25)));
+          const reply: Message = { id: "reply", conversation_id: id, role: "assistant", content: answer.slice(0, shown), modality: "text", created_at: new Date().toISOString(), key: replyKey };
+          setMessages((items) => [...(items ?? []).filter((item) => item.id !== "reply"), reply]);
+          showStatus(null);
+        } else {
+          showStatus(waitingOn);
+          if (!streaming) typed();
         }
-        setStatus("Connecting…");
-        const room = await api<VoiceConnection>(`/api/conversations/${id}/voice`, { method:"POST", signal });
-        if (!signal.aborted) {
-          calling.current = true;
-          setConnection(room);
-        }
-        return;
-      }
-      setDraft("");
-      setStatus("Thinking…");
-      const user:Message = {id:"pending",content:turn.content,role:"user",modality:"text",conversation_id:id,created_at:new Date().toISOString()};
-      setMessages(previous => [...(previous ?? []), user]);
-      let text = "";
-      await sendMessage(id, turn.content, signal, event => {
-        if (signal.aborted) return;
-        if (event.type === "tool_start") setStatus(actions[event.name] || "Working…");
-        if (event.type === "tool_end") setStatus("Thinking…");
-        if (event.type === "error") notify(event.message || "Couldn’t reply. Try again.");
+      }, 30);
+      await streamEvents(`/api/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ content: text }) }, (event) => {
         if (event.type === "text") {
-          text += event.text;
-          setStatus("");
-          const reply:Message = {...user, id:"streaming", role:"assistant", content:text};
-          setMessages(previous => [...(previous ?? []).filter(m=>m.id !== reply.id), reply]);
+          answer += event.text;
+          waitingOn = null;
+        } else if (event.type === "tool_start") waitingOn = toolStatus[event.name] ?? "Working on it…";
+        else if (event.type === "tool_end") {
+          waitingOn = "Thinking…";
+          if (event.ok && changingTools.has(event.name)) refreshHistory();
         }
+        else if (event.type === "slow" && waitingOn) waitingOn = "This is taking longer than usual…";
       });
+      streaming = false;
+      await allTyped;
+      void syncSaved();
     } catch (error) {
-      if (signal.aborted) return;
-      notify(describeError(error,turn.kind === "voice" ? "Couldn’t start the call." : "The reply was interrupted."));
-      if (turn.kind === "text") setDraft(previous=>previous || turn.content);
+      setMessages((items) => (items ?? []).filter((item) => item !== pending && item.id !== "reply"));
+      setDraft(text);
+      notify(describeError(error, "Backstage couldn’t answer just now."));
     } finally {
-      if (!signal.aborted) {
-        setStatus("");
-        if (turn.kind === "text") {
-          refreshHistory();
-          await load();
-        }
-        current.current = null;
-      }
+      clearInterval(typing);
+      setSending(false);
+      setStatus(null);
     }
   }
 
+  /** Swaps the shown messages for their saved copies in place, then updates the title. */
+  async function syncSaved() {
+    try {
+      const saved = await api<List<Message>>(`/api/conversations/${id}/messages`);
+      setMessages((items) => saved.items.map((message, index) => ({ ...message, key: items?.[index]?.key ?? message.id })));
+      await refreshTitle(saved.items.length);
+    } catch (error) {
+      console.error("refreshing the conversation failed", error);
+    }
+  }
+
+  async function startCall() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      notify("Microphone access requires HTTPS or localhost.");
+      return;
+    }
+    try {
+      setTypedInCall([]);
+      setVoice(await api<VoiceConnection>(`/api/conversations/${id}/voice`, { method: "POST" }));
+    } catch (error) {
+      notify(describeError(error, "Couldn’t start the voice conversation."));
+    }
+  }
+
+  async function endCall() {
+    const spoken = callLines.current;
+    callLines.current = [];
+    setMessages((items) => [...(items ?? []), ...spoken.map((line, index) => ({ id: `call-${index}`, conversation_id: id, role: line.role, content: line.text, modality: "voice" as const, created_at: new Date(line.at).toISOString(), key: `call-${line.at}-${index}` }))]);
+    setVoice(null);
+    refreshHistory();
+    setSyncing(true);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await syncSaved();
+    setSyncing(false);
+  }
+
   const conversation = conversations?.find((item) => item.id === id) ?? null;
-  return <>
+  const replying = messages?.some((message) => message.id === "reply") ?? false;
+  return <LiveKitRoom room={room} serverUrl={voice?.url} token={voice?.token} connect={voice !== null} audio
+    onDisconnected={() => { if (voice) endCall(); }}
+    onError={(error) => { if (!voice) return; notify(error.name === "NotAllowedError" ? micError : "Couldn’t connect to voice. Please try again."); endCall(); }}
+    style={{ display: "contents" }}>
     <Topbar>{conversation ? <span dir="auto">{conversation.title}</span> : conversations === null ? <Skeleton className="skeleton-title" /> : "Conversation"}</Topbar>
-    <div className="conversation-view has-messages" ref={scroll}>
-      <div className="messages-wrap">
+    <div className="conversation-view has-messages">
+      <div className="messages-wrap" ref={messagesRef}>
         {failed === "missing" ? <p className="load-error" role="alert">This conversation isn’t here anymore. <Link href="/">Back to General</Link></p>
-          : failed === "error" ? <p className="load-error" role="alert">Couldn’t open this conversation. <button onClick={()=>load(true)}>Try again</button></p>
+          : failed === "error" ? <p className="load-error" role="alert">Couldn’t open this conversation. <button onClick={openConversation}>Try again</button></p>
           : messages === null ? <div role="status" aria-label="Loading conversation"><Skeleton className="skeleton-user" /><Skeleton className="skeleton-assistant" /><Skeleton className="skeleton-user" /></div>
-          : messages.length === 0 && !connection && !status ? <p className="empty-note">No messages yet.</p>
-          : <Transcript messages={messages} speaker="Backstage" avatar={<BackstageAvatar size={30} />} />}
-        {status && <p role="status" className="composer-hint">{status}</p>}
+          : <>
+            {messages.length === 0 && !voice && !status && <p className="empty-note">No messages yet.</p>}
+            <Transcript messages={messages} status={status} speaker="Backstage" avatar={<BackstageAvatar size={30} />} />
+            {voice && <LiveTranscript typed={typedInCall} keep={callLines} />}
+            {status && !replying && <article className="message message-assistant status-message"><div className="message-avatar"><BackstageAvatar size={30} /></div><div className="message-body"><div className="message-author">Backstage</div><p className="status-line" role="status">{status}</p></div></article>}
+          </>}
       </div>
     </div>
     <GeneralComposer draft={draft} onDraftChange={setDraft} submit={submit}
-      disabled={!messages || !!status || !!current.current}
-      call={connection && {connection,refresh,end}} />
-  </>;
+      disabled={!messages || sending || syncing}
+      onEndCall={voice ? () => room.disconnect() : undefined} />
+    <RoomAudioRenderer />
+    {voice && <CallUpdates onChange={refreshHistory} />}
+  </LiveKitRoom>;
 }

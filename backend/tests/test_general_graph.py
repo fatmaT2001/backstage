@@ -1,14 +1,15 @@
-"""Exercise the compiled LangGraph with deterministic chat completions."""
+"""Run the compiled agent with scripted model replies, and the delete consent around it."""
 
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage, messages_to_dict
 
-from backstage.agent.general import chat, graph, middleware, tools
+from backstage.agent.general import consent, graph, middleware, tools
 from backstage.agent.general.context import GeneralContext
 
 
@@ -19,70 +20,143 @@ class Scripted(FakeMessagesListChatModel):
 
 
 @pytest.fixture
-def setup_turn(monkeypatch):
-    db = AsyncMock()
+def db(monkeypatch):
+    session = AsyncMock()
     factory = MagicMock()
-    factory.return_value.__aenter__.return_value = db
-    db.get.return_value = SimpleNamespace(name="Fatma", long_term_memory="Short replies")
-    db.scalar.return_value = uuid4()
+    factory.return_value.__aenter__.return_value = session
+    session.get.return_value = SimpleNamespace(name="Mona", long_term_memory="Short replies")
+    session.scalar.return_value = uuid4()
     for module in (middleware, tools):
         monkeypatch.setattr(module, "SessionFactory", factory)
     monkeypatch.setattr(tools.agents, "list_for_user", AsyncMock(return_value=[]))
-    model = Scripted(
-        responses=[
+    return session
+
+
+def script(monkeypatch, *replies):
+    compiled = graph.build_graph(Scripted(responses=list(replies)))
+    monkeypatch.setattr(graph, "get_graph", lambda: compiled)
+
+
+async def collect(events):
+    return [event async for event in events]
+
+
+@pytest.mark.asyncio
+async def test_events_report_each_tool_then_the_answer_then_the_steps(db, monkeypatch):
+    script(
+        monkeypatch,
+        AIMessage("Let me look.", tool_calls=[{"id": "1", "name": "list_agents", "args": {}}]),
+        AIMessage("No partners yet."),
+    )
+    context = GeneralContext(uuid4(), uuid4())
+
+    *shown, last = await collect(
+        graph.stream_events([HumanMessage("Who can I practice with?")], "", context)
+    )
+
+    assert shown == [
+        {"type": "tool_start", "name": "list_agents"},
+        {"type": "tool_end", "name": "list_agents", "ok": True},
+        {"type": "text", "text": "No partners yet."},
+    ]
+    assert last["type"] == "steps"
+    call, answer, reply = graph.to_messages("assistant", "No partners yet.", last["steps"])
+    assert [item["id"] for item in call.tool_calls] == ["1"]
+    assert answer.tool_call_id == "1"
+    assert reply == AIMessage("No partners yet.")
+    tools.agents.list_for_user.assert_awaited_once_with(db, context.user_id)
+
+
+@pytest.mark.asyncio
+async def test_a_plain_yes_to_the_question_deletes_without_the_model(monkeypatch):
+    partner = str(uuid4())
+    delete = AsyncMock(return_value={"deleted": partner, "name": "Daniel"})
+    monkeypatch.setattr(consent, "manage_agents", SimpleNamespace(ainvoke=delete))
+    monkeypatch.setattr(graph, "get_graph", lambda: pytest.fail("the model must not run"))
+
+    events = await collect(
+        consent.stream_answer([HumanMessage("أيوه")], "", GeneralContext(uuid4(), uuid4()), partner)
+    )
+
+    assert delete.call_args.kwargs["config"]["configurable"]["confirmed_delete_id"] == partner
+    assert [event["type"] for event in events] == ["tool_start", "tool_end", "text", "steps"]
+    assert events[2]["text"] == "مسحت الشخصية وكل تدريباتها."
+    assert consent.asked_to_delete(events[3]["steps"]) is None
+
+
+@pytest.mark.asyncio
+async def test_any_other_answer_goes_to_the_model(db, monkeypatch):
+    script(monkeypatch, AIMessage("Okay, I'll keep Daniel."))
+    delete = AsyncMock()
+    monkeypatch.setattr(consent, "manage_agents", SimpleNamespace(ainvoke=delete))
+
+    events = await collect(
+        consent.stream_answer(
+            [HumanMessage("No, keep him")], "", GeneralContext(uuid4(), uuid4()), str(uuid4())
+        )
+    )
+
+    delete.assert_not_awaited()
+    assert {"type": "text", "text": "Okay, I'll keep Daniel."} in events
+
+
+@pytest.mark.asyncio
+async def test_a_delete_request_ends_with_the_fixed_question(monkeypatch):
+    partner = str(uuid4())
+
+    async def run(messages, summary, context):
+        yield {"type": "tool_start", "name": "manage_agents"}
+        context.pending = {"confirmation_required": partner, "name": "Daniel"}
+        yield {"type": "tool_end", "name": "manage_agents", "ok": True}
+        yield {"type": "text", "text": "Deleted Daniel."}
+        yield {"type": "steps", "steps": []}
+
+    monkeypatch.setattr(consent, "stream_events", run)
+
+    events = await collect(
+        consent.stream_answer(
+            [HumanMessage("Delete Daniel")], "", GeneralContext(uuid4(), uuid4()), None
+        )
+    )
+
+    texts = [event["text"] for event in events if event["type"] == "text"]
+    assert texts == [consent.question("Daniel", arabic=False)]
+
+
+def test_a_question_the_user_did_not_hear_is_dropped():
+    partner = str(uuid4())
+    steps = messages_to_dict(
+        [
             AIMessage(
-                content="pre-tool text",
-                tool_calls=[{"id": "lookup", "name": "list_agents", "args": {}}],
+                "",
+                tool_calls=[
+                    {"id": "1", "name": "list_agents", "args": {}},
+                    {"id": "2", "name": "manage_agents", "args": {"action": "delete"}},
+                ],
             ),
-            AIMessage(content="No saved agents yet."),
+            ToolMessage(json.dumps({"agents": []}), tool_call_id="1", name="list_agents"),
+            ToolMessage(
+                json.dumps({"confirmation_required": partner, "name": "Daniel"}),
+                tool_call_id="2",
+                name="manage_agents",
+            ),
         ]
     )
-    compiled = graph.build_graph(model)
-    monkeypatch.setattr(graph, "get_graph", lambda: compiled)
-    return db
+
+    assert consent.asked_to_delete(steps) == partner
+    kept = consent.without_question(steps)
+    assert consent.asked_to_delete(kept) is None
+    call, answer = graph.to_messages("assistant", "", kept)[:2]
+    assert [item["id"] for item in call.tool_calls] == ["1"]
+    assert answer.tool_call_id == "1"
 
 
-@pytest.mark.asyncio
-async def test_graph_and_speech_order(setup_turn):
-    async def before(name):
-        assert name == "list_agents"
-        setup_turn.scalar.assert_not_awaited()
+def test_steps_saved_in_another_shape_are_skipped():
+    call = AIMessage("", tool_calls=[{"name": "list_agents", "args": {}, "id": "c1"}])
+    steps = [{"name": "list_agents"}, *messages_to_dict([call])]
 
-    ctx = GeneralContext(uuid4(), uuid4(), "voice", before)
-    events = [
-        e async for e in graph.stream_events([HumanMessage("Who can I practice with?")], "", ctx)
-    ]
-    assert events == [
-        {"type": "tool_start", "name": "list_agents"},
-        {"type": "tool_end", "name": "list_agents"},
-        {"type": "text", "text": "No saved agents yet."},
-    ]
-    tools.agents.list_for_user.assert_awaited_once_with(setup_turn, ctx.user_id)
+    messages = graph.to_messages("assistant", "Here they are.", steps)
 
-
-@pytest.mark.asyncio
-async def test_cancel_before_tool(setup_turn):
-    async def interrupt(_):
-        raise InterruptedError
-
-    ctx = GeneralContext(uuid4(), uuid4(), "voice", interrupt)
-    with pytest.raises(InterruptedError):
-        async for _ in graph.stream_events([HumanMessage("List partners")], "", ctx):
-            pass
-    setup_turn.scalar.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_confirm_delete_only_after_matching_prompt(monkeypatch):
-    owner, thread, partner = uuid4(), uuid4(), str(uuid4())
-    monkeypatch.setattr(
-        chat, "load_turn", AsyncMock(return_value=([HumanMessage("yes")], "", partner))
-    )
-    monkeypatch.setattr(chat, "save_reply", AsyncMock())
-    delete = AsyncMock(return_value={"deleted": partner})
-    monkeypatch.setattr(chat, "manage_agents", SimpleNamespace(ainvoke=delete))
-    events = [
-        event async for event in chat.conversation_events(GeneralContext(owner, thread), "yes")
-    ]
-    assert events[-1]["type"] == "text"
-    assert delete.call_args.kwargs["config"]["configurable"]["confirmed_delete_id"] == partner
+    assert [type(message) for message in messages] == [AIMessage, AIMessage]
+    assert consent.asked_to_delete([{"name": "manage_agents"}]) is None
+    assert graph.to_messages("user", "Hi", None)[0].content == "Hi"

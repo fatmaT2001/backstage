@@ -1,12 +1,12 @@
-"""Offline tests for token grants and the voice-only turn hook."""
+"""Offline tests for token grants and the call's answers."""
 
-import asyncio
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from langchain_core.messages import AIMessage, ToolMessage, messages_to_dict
 from livekit import api
 
 from backstage import voice
@@ -29,6 +29,7 @@ def test_voice_token(monkeypatch):
         claims = api.TokenVerifier(key, secret).verify(result["token"])
         assert claims.identity == f"user-{user_id}"
         assert claims.video.room_join
+        assert claims.video.can_publish_data
         assert claims.video.room.startswith(f"backstage-{conversation_id}-")
         rooms.add(claims.video.room)
         (dispatch,) = claims.room_config.agents
@@ -42,128 +43,95 @@ def test_voice_token(monkeypatch):
 
 
 @pytest.fixture
-def call(monkeypatch):
+def assistant(monkeypatch):
     pytest.importorskip("livekit.agents", reason="requires the agent extra")
     from backstage.agent.general import assistant
 
-    user, thread = uuid4(), uuid4()
-    refresh = AsyncMock()
-    session = Mock(user_state="listening")
-    session.say.return_value = Mock(interrupted=False, wait_for_playout=AsyncMock())
-    session.say.return_value.exception.return_value = None
-    session.say.return_value.chat_items = []
-    monkeypatch.setattr(assistant, "save_reply", AsyncMock())
-    agent = assistant.GeneralAssistant(user, thread, refresh)
-    monkeypatch.setattr(type(agent), "session", property(lambda self: session))
+    monkeypatch.setattr(assistant, "get_graph", lambda: object())
+    return assistant
 
-    async def send(text):
-        message = assistant.llm.ChatMessage(role="user", content=[text])
-        with pytest.raises(assistant.llm.StopResponse):
-            await asyncio.wait_for(
-                agent.on_user_turn_completed(assistant.llm.ChatContext.empty(), message), 2
-            )
 
-    return SimpleNamespace(
-        user=user, thread=thread, session=session, send=send, refresh=refresh, assistant=assistant
+def make_agent(assistant, chat_ctx):
+    from backstage.agent.general.context import GeneralContext
+
+    return assistant.GeneralAgent(
+        GeneralContext(uuid4(), uuid4(), channel="voice"),
+        "",
+        chat_ctx,
+        {},
+        AsyncMock(),
+        AsyncMock(),
     )
 
 
-@pytest.mark.asyncio
-async def test_speaks_before_each_effect(call, monkeypatch):
-    events = []
-
-    async def play():
-        events.append("played")
-
-    async def run(user_id, conversation_id, text, *, channel, before_tool):
-        assert (user_id, conversation_id, text, channel) == (
-            call.user,
-            call.thread,
-            "عايزة أتدرب",
-            "voice",
-        )
-        for name in ("list_agents", "manage_agents"):
-            await before_tool(name)
-            events.append(name)
-        return "تمام", []
-
-    call.session.say.return_value.wait_for_playout.side_effect = play
-    monkeypatch.setattr(call.assistant, "run_turn", run)
-    await call.send("عايزة أتدرب")
-    assert events[:4] == ["played", "list_agents", "played", "manage_agents"]
-    assert call.session.say.call_count == 3
-    first, second, final = call.session.say.call_args_list
-    assert call.assistant.ARABIC.search(first.args[0])
-    assert first.args[0] != second.args[0]
-    assert final.args[0] == "تمام"
-    call.refresh.assert_awaited_once()
+async def spoken(agent, chat_ctx):
+    return [text async for text in agent.llm_node(chat_ctx, [], None)]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("reason", ["interrupted", "failed"])
-async def test_incomplete_playout_blocks_tool(call, monkeypatch, reason):
-    handle = call.session.say.return_value
-    handle.interrupted = reason == "interrupted"
-    if reason == "failed":
-        handle.exception.return_value = RuntimeError("TTS failed")
-    effect = Mock()
+async def test_call_speaks_the_answer_and_shows_each_tool(assistant, monkeypatch):
+    seen = {}
 
-    async def run(*args, before_tool, **kwargs):
-        await before_tool("manage_agents")
-        effect()
-        return "Done", []
+    async def answer(messages, summary, context, asked):
+        seen["messages"], seen["asked"] = messages, asked
+        yield {"type": "tool_start", "name": "manage_agents"}
+        yield {"type": "tool_end", "name": "manage_agents", "ok": True}
+        yield {"type": "text", "text": "Daniel is ready."}
+        yield {"type": "steps", "steps": ["step"]}
 
-    monkeypatch.setattr(call.assistant, "run_turn", run)
-    await call.send("Please make a training agent.")
-    effect.assert_not_called()
-    assert all(args.args[0] != "Done" for args in call.session.say.call_args_list)
-    call.refresh.assert_awaited_once()
+    monkeypatch.setattr(assistant, "stream_answer", answer)
+    chat_ctx = assistant.ChatContext.empty()
+    chat_ctx.add_message(role="user", content="Make me an interviewer")
+    agent = make_agent(assistant, chat_ctx)
+
+    assert await spoken(agent, chat_ctx) == ["Daniel is ready."]
+    assert [call.args for call in agent.show_tool.await_args_list] == [("manage_agents",), ("",)]
+    agent.refresh.assert_awaited_once()
+    assert agent.last_steps == ["step"]
+    assert seen["asked"] is None
+    assert seen["messages"][-1].text == "Make me an interviewer"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("spoken", "interrupted", "allow_confirmation"),
-    [
-        ("Delete Omar? Say yes.", False, True),
-        ("Delete Omar?", True, False),
-        ("Delete Omar? Say yes.", True, False),
-        ("Delete Omar?", False, False),
-        ("", True, False),
-    ],
-)
-async def test_voice_persists_only_played_words(
-    call, monkeypatch, spoken, interrupted, allow_confirmation
-):
-    from backstage.agent.general import chat
+async def test_call_passes_on_the_question_of_the_reply_just_before(assistant, monkeypatch):
+    partner = str(uuid4())
+    seen = {}
 
-    step = {"name": "manage_agents", "confirmation_required": str(uuid4())}
+    async def answer(messages, summary, context, asked):
+        seen["asked"] = asked
+        yield {"type": "text", "text": "Deleted."}
 
-    async def events(messages, summary, ctx):
-        ctx.steps.append(step)
-        yield {"type": "text", "text": "Delete Omar? Say yes."}
+    monkeypatch.setattr(assistant, "stream_answer", answer)
+    chat_ctx = assistant.ChatContext.empty()
+    chat_ctx.add_message(role="user", content="Delete Daniel")
+    question = chat_ctx.add_message(role="assistant", content="Delete Daniel? Say yes.")
+    chat_ctx.add_message(role="user", content="yes")
+    agent = make_agent(assistant, chat_ctx)
+    agent.steps[question.id] = messages_to_dict(
+        [
+            AIMessage("", tool_calls=[{"id": "1", "name": "manage_agents", "args": {}}]),
+            ToolMessage(
+                json.dumps({"confirmation_required": partner, "name": "Daniel"}),
+                tool_call_id="1",
+                name="manage_agents",
+            ),
+        ]
+    )
 
-    save = call.assistant.save_reply
-    monkeypatch.setattr(chat, "save_reply", save)
-    monkeypatch.setattr(chat, "load_turn", AsyncMock(return_value=([], "", None)))
-    monkeypatch.setattr(chat, "stream_events", events)
-    handle = call.session.say.return_value
+    await spoken(agent, chat_ctx)
 
-    async def playout():
-        save.assert_not_awaited()
-        handle.interrupted = interrupted
-        if spoken:
-            handle.chat_items.append(
-                call.assistant.llm.ChatMessage(
-                    role="assistant", content=[spoken], interrupted=interrupted
-                )
-            )
+    assert seen["asked"] == partner
 
-    handle.wait_for_playout.side_effect = playout
-    await call.send("Delete Omar")
-    handle.wait_for_playout.assert_awaited_once()
-    if spoken:
-        save.assert_awaited_once_with(
-            call.user, call.thread, "voice", spoken, [step] if allow_confirmation else []
-        )
-    else:
-        save.assert_not_awaited()
+
+@pytest.mark.asyncio
+async def test_call_says_sorry_in_the_users_language_when_no_model_answers(assistant, monkeypatch):
+    async def answer(messages, summary, context, asked):
+        raise RuntimeError("429 Too Many Requests")
+        yield
+
+    monkeypatch.setattr(assistant, "stream_answer", answer)
+    chat_ctx = assistant.ChatContext.empty()
+    chat_ctx.add_message(role="user", content="عايزة أتدرب")
+    agent = make_agent(assistant, chat_ctx)
+
+    assert await spoken(agent, chat_ctx) == [assistant.SORRY[assistant.Failure.RATE_LIMITED][1]]

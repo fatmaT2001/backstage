@@ -34,7 +34,9 @@ def create_voice_token(
         api.AccessToken(settings.livekit_api_key, settings.livekit_api_secret)
         .with_identity(f"user-{user_id}")
         .with_ttl(timedelta(minutes=5))
-        .with_grants(api.VideoGrants(room_join=True, room=room, can_publish_data=False))
+        .with_grants(
+            api.VideoGrants(room_join=True, room=room, can_publish_data=agent_type == "general")
+        )
         .with_room_config(
             api.RoomConfiguration(
                 agents=[api.RoomAgentDispatch(agent_name=AGENT_NAME, metadata=metadata)]

@@ -1,5 +1,7 @@
 import asyncio
+import json
 import logging
+from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -14,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backstage.config import settings
-from backstage.voice import create_voice_token
 from backstage.data.models import (
     ConversationType,
     Difficulty,
@@ -27,8 +28,9 @@ from backstage.data.repositories.messages import MessageRepository
 from backstage.data.repositories.training_agents import TrainingAgentRepository
 from backstage.data.repositories.training_sessions import TrainingSessionRepository
 from backstage.data.repositories.users import UserRepository
-from backstage.data.session import get_db_session
-from backstage.errors import ApiError, ErrorCode
+from backstage.data.session import SessionFactory, get_db_session
+from backstage.errors import ApiError, ErrorCode, Failure, failure_of
+from backstage.voice import create_voice_token
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("backstage")
@@ -97,6 +99,37 @@ conversation_repository = ConversationRepository()
 message_repository = MessageRepository()
 training_agent_repository = TrainingAgentRepository()
 training_session_repository = TrainingSessionRepository()
+
+
+HEARTBEAT_EVERY = 5
+
+
+async def with_heartbeats(events: AsyncIterator[dict]) -> AsyncIterator[dict]:
+    """The events, plus a heartbeat whenever the run is quiet, so the browser can tell a long
+    tool call from a dead connection."""
+    queue: asyncio.Queue = asyncio.Queue()
+
+    async def pump():
+        try:
+            async for event in events:
+                await queue.put(event)
+        finally:
+            queue.put_nowait(None)
+
+    task = asyncio.create_task(pump())
+    try:
+        while True:
+            try:
+                item = await asyncio.wait_for(queue.get(), HEARTBEAT_EVERY)
+            except TimeoutError:
+                yield {"type": "heartbeat"}
+                continue
+            if item is None:
+                await task
+                return
+            yield item
+    finally:
+        task.cancel()
 
 
 class ConversationCreate(BaseModel):
@@ -324,7 +357,10 @@ async def list_messages(
 
 @app.post(
     "/api/conversations/{conversation_id}/messages",
-    responses={200: {"content": {"text/event-stream": {}}}, **error_responses(401, 404, 422, 503)},
+    responses={
+        200: {"content": {"application/x-ndjson": {}}},
+        **error_responses(401, 404, 422, 503),
+    },
     response_class=StreamingResponse,
 )
 async def send_message(
@@ -333,20 +369,104 @@ async def send_message(
     user_id: CurrentUser,
     session: DatabaseSession,
 ) -> StreamingResponse:
-    """Stream tool progress, then the saved assistant response."""
+    """Typed message outside a voice call: save it, stream the agent's answer, save the answer."""
     conversation = await conversation_repository.get_general(session, conversation_id, user_id)
     if conversation is None:
         raise not_found("Conversation")
     if not any((settings.openrouter_api_key, settings.groq_api_key, settings.gemini_api_key)):
         raise ApiError(503, ErrorCode.AGENT_NOT_READY, "No chat model configured.")
-    from backstage.agent.general.chat import stream_reply
+    from backstage.agent.general import graph as agent
+    from backstage.agent.general.consent import asked_to_delete, stream_answer
+    from backstage.agent.general.context import GeneralContext
+    from backstage.agent.general.summary import SUMMARIZE_AFTER, summarize_old_messages
 
-    await session.close()
-    return StreamingResponse(
-        stream_reply(user_id, conversation_id, payload.content),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-store"},
+    rows = await message_repository.list_after(
+        session, conversation_id, conversation.summarized_until
     )
+    summary = conversation.summary
+    await message_repository.create(
+        session, conversation_id, user_id, MessageRole.USER, MessageModality.TEXT, payload.content
+    )
+    messages = [
+        message
+        for row in rows
+        for message in agent.to_messages(row.role, row.content, row.tool_calls)
+    ]
+    messages.append(agent.to_message("user", payload.content))
+    asked = None
+    if rows and rows[-1].role == MessageRole.ASSISTANT:
+        asked = asked_to_delete(rows[-1].tool_calls)
+
+    async def run():
+        parts, steps = [], []
+        async for event in stream_answer(
+            messages, summary, GeneralContext(user_id, conversation_id), asked
+        ):
+            if event["type"] == "steps":
+                steps = event["steps"]
+                continue
+            if event["type"] == "text":
+                parts.append(event["text"])
+            yield event
+        async with SessionFactory() as db:
+            await message_repository.create(
+                db,
+                conversation_id,
+                user_id,
+                MessageRole.ASSISTANT,
+                MessageModality.TEXT,
+                "".join(parts),
+                steps,
+            )
+        if len(rows) + 2 > SUMMARIZE_AFTER:
+            await summarize_old_messages(conversation_id)
+
+    async def answer():
+        try:
+            async for event in with_heartbeats(run()):
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+        except Exception as error:
+            failure = failure_of(error)
+            if failure is Failure.RATE_LIMITED:
+                logger.warning("typed reply: every model is rate limited: %s", error)
+            else:
+                logger.exception("typed reply failed")
+            yield json.dumps({"type": "error", "reason": failure}) + "\n"
+            return
+        yield json.dumps({"type": "done"}) + "\n"
+
+    return StreamingResponse(
+        answer(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"}
+    )
+
+
+@app.post(
+    "/api/conversations/{conversation_id}/title",
+    responses=error_responses(401, 404, 409, 422, 503),
+)
+async def generate_title(
+    conversation_id: UUID, user_id: CurrentUser, session: DatabaseSession
+) -> ConversationResponse:
+    """Names the conversation from its messages."""
+    if not any((settings.openrouter_api_key, settings.groq_api_key, settings.gemini_api_key)):
+        raise ApiError(503, ErrorCode.AGENT_NOT_READY, "No chat model configured.")
+    conversation = await conversation_repository.get_general(session, conversation_id, user_id)
+    if conversation is None:
+        raise not_found("Conversation")
+    history = await message_repository.list_for_conversation(session, conversation_id, user_id)
+    if not history:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            ErrorCode.CONVERSATION_EMPTY,
+            "The conversation has no messages yet.",
+        )
+    from backstage.agent.general.graph import generate_title as write_title
+
+    title = await write_title([(message.role, message.content) for message in history])
+    conversation = await conversation_repository.update_title(
+        session, conversation_id, user_id, title
+    )
+    return ConversationResponse.model_validate(conversation)
 
 
 @app.post(

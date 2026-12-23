@@ -4,7 +4,7 @@ import { demoFetch, demoMode } from "@/lib/demo";
 // The shapes the API returns; see /api/docs.
 export type Profile = { id: string; name: string | null; email: string | null; long_term_memory: string; created_at: string; updated_at: string };
 export type Conversation = { id: string; type: "general" | "role_playing"; title: string; created_at: string; updated_at: string };
-export type Message = { id: string; conversation_id: string; role: "user" | "assistant" | "tool"; content: string; modality: "voice" | "text"; created_at: string };
+export type Message = { id: string; conversation_id: string; role: "user" | "assistant" | "tool"; content: string; modality: "voice" | "text"; created_at: string; key?: string };
 export type Agent = { id: string; name: string; role: string; persona: string; scenario: string; difficulty: "easy" | "medium" | "hard"; training_objectives: { title: string }[]; language: string; created_at: string; updated_at: string };
 // A null score means the session gave no chance to show that objective.
 export type Report = { summary: string; training_objectives: { title: string; score: number | null; feedback: string }[]; overall_score: number | null };
@@ -12,7 +12,7 @@ export type TrainingSession = { id: string; agent_id: string; conversation_id: s
 export type List<T> = { items: T[] };
 
 // The same codes as `ErrorCode` in backend/src/backstage/errors.py.
-export type ErrorCode = "UNAUTHORIZED" | "NOT_FOUND" | "BAD_REQUEST" | "VALIDATION_ERROR" | "SESSION_LIMIT_REACHED" | "AGENT_NOT_READY" | "INTERNAL_ERROR";
+export type ErrorCode = "UNAUTHORIZED" | "NOT_FOUND" | "BAD_REQUEST" | "VALIDATION_ERROR" | "SESSION_LIMIT_REACHED" | "AGENT_NOT_READY" | "CONVERSATION_EMPTY" | "INTERNAL_ERROR";
 
 /** A failed request: the HTTP status, and the server's own code and message when it sent them. */
 export class ApiError extends Error {
@@ -24,6 +24,7 @@ export class ApiError extends Error {
 /** What to tell the user about a failure. `action` says what failed, for errors with no better reason. */
 export function describeError(error: unknown, action: string): string {
   if (error instanceof ApiError && error.status === 401) return "Your session has ended. Please sign in again.";
+  if (error instanceof ApiError && error.status === 429) return "Backstage is getting too many requests right now. Please try again in a minute.";
   // The server's own messages for its expected refusals are written for people.
   if (error instanceof ApiError && error.status < 500 && error.message) return error.message;
   // fetch rejects with a TypeError when the network is down or the server can't be reached.
@@ -65,4 +66,60 @@ async function check(response: Response, init: RequestInit) {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await apiResponse(path, init);
   return response.status === 204 ? (undefined as T) : response.json();
+}
+
+export type Failure = "rate_limited" | "failed";
+
+export type StreamEvent =
+  | { type: "text"; text: string }
+  | { type: "tool_start"; name: string }
+  | { type: "tool_end"; name: string; ok: boolean }
+  | { type: "heartbeat" }
+  | { type: "slow" }
+  | { type: "error"; reason: Failure }
+  | { type: "done" };
+
+const SLOW_AFTER_MS = 10_000;
+const STALLED_AFTER_MS = 30_000;
+
+/**
+ * Hands over the server's events, one JSON object per line, as they arrive. Adds a `slow` event
+ * after SLOW_AFTER_MS without progress. Fails on an `error` event, on STALLED_AFTER_MS without
+ * any event, heartbeats included, and on a stream that ends without `done`.
+ */
+export async function streamEvents(path: string, init: RequestInit, onEvent: (event: StreamEvent) => void) {
+  const controller = new AbortController();
+  let slow: ReturnType<typeof setTimeout> | undefined;
+  let stalled: ReturnType<typeof setTimeout> | undefined;
+  function heard(progress: boolean) {
+    clearTimeout(stalled);
+    stalled = setTimeout(() => controller.abort(), STALLED_AFTER_MS);
+    if (!progress) return;
+    clearTimeout(slow);
+    slow = setTimeout(() => onEvent({ type: "slow" }), SLOW_AFTER_MS);
+  }
+  heard(true);
+  try {
+    const response = await apiResponse(path, { ...init, signal: controller.signal });
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let partial = "";
+    let finished = false;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const lines = (partial + value).split("\n");
+      partial = lines.pop()!;
+      for (const line of lines.filter(Boolean)) {
+        const event = JSON.parse(line) as StreamEvent;
+        if (event.type === "error") throw new ApiError(event.reason === "rate_limited" ? 429 : 500, null, "The server could not finish the answer.");
+        if (event.type === "done") finished = true;
+        heard(event.type !== "heartbeat");
+        onEvent(event);
+      }
+    }
+    if (!finished) throw new Error("The answer stopped before it finished.");
+  } finally {
+    clearTimeout(slow);
+    clearTimeout(stalled);
+  }
 }

@@ -22,6 +22,7 @@ type Shell = {
   startConversation: (turn?: FirstTurn) => Promise<void>;
   takeFirstTurn: (id: string) => FirstTurn | undefined;
   refreshHistory: () => void;
+  upsertConversation: (conversation: Conversation) => void;
 };
 
 const SIDEBAR_KEY = "backstage-sidebar";
@@ -137,6 +138,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }
 
+  function upsertConversation(conversation: Conversation) {
+    setConversations((items) => [conversation, ...(items ?? []).filter((item) => item.id !== conversation.id)]);
+  }
+
   async function deleteConversation(id: string) {
     setBusy(`delete:${id}`);
     try {
@@ -180,7 +185,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const initial = displayName.slice(0, 1).toLocaleUpperCase();
   const deleting = conversations?.find((item) => item.id === deletingId) ?? null;
 
-  return <ShellContext.Provider value={{ profile, conversations, loadFailed, sidebarCollapsed, openSidebar: () => setSidebarOpen(true), expandSidebar: () => collapseSidebar(false), startConversation, takeFirstTurn, refreshHistory: () => load(true) }}>
+  return <ShellContext.Provider value={{ profile, conversations, loadFailed, sidebarCollapsed, openSidebar: () => setSidebarOpen(true), expandSidebar: () => collapseSidebar(false), startConversation, takeFirstTurn, refreshHistory: () => load(true), upsertConversation }}>
     <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
       <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
         <div className="brand-row">
