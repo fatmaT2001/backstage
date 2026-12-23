@@ -1,0 +1,214 @@
+"use client";
+
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { Menu, MessageCircle, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Plus, Trash2, Users, X } from "lucide-react";
+import { api, describeError, type Conversation, type List, type Profile } from "@/lib/api";
+import { demoMode } from "@/lib/demo";
+import { createClient } from "@/lib/supabase/client";
+import { signOut } from "./auth/actions";
+import { BackstageAvatar } from "./backstage-avatar";
+import { ConfirmDialog, Dialog } from "./dialog";
+import { Skeleton } from "./skeleton";
+import { SubmitButton } from "./submit-button";
+import { useToast } from "./toast";
+
+// profile and conversations are null while they load.
+type Shell = { profile: Profile | null; conversations: Conversation[] | null; loadFailed: boolean; sidebarCollapsed: boolean; openSidebar: () => void; expandSidebar: () => void };
+
+const SIDEBAR_KEY = "backstage-sidebar";
+
+const ShellContext = createContext<Shell | null>(null);
+
+/** What the sidebar loaded, for the page next to it. */
+export function useShell() {
+  return useContext(ShellContext)!;
+}
+
+/** The bar above each page: its title, the menu button on phones, and the button that brings a hidden sidebar back. */
+export function Topbar({ children }: { children: ReactNode }) {
+  const { openSidebar, sidebarCollapsed, expandSidebar } = useShell();
+  return <header className="topbar">
+    <button className="icon-button mobile-menu" onClick={openSidebar} aria-label="Open menu"><Menu size={19} /></button>
+    {sidebarCollapsed && <button className="icon-button sidebar-expand" onClick={expandSidebar} aria-label="Show sidebar" title="Show sidebar"><PanelLeftOpen size={18} /></button>}
+    <div className="topbar-title">{children}</div>
+  </header>;
+}
+
+/** The sidebar every signed-in page shares: General, My Agents, the General conversations and the profile. */
+export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const notify = useToast();
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [conversations, setConversations] = useState<Conversation[] | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [picture, setPicture] = useState<string | null>(null);
+  const [pictureFailed, setPictureFailed] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [confirmClearMemory, setConfirmClearMemory] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+
+  async function load() {
+    setLoadFailed(false);
+    setConversations(null);
+    try {
+      const [me, list] = await Promise.all([api<Profile>("/api/me"), api<List<Conversation>>("/api/conversations")]);
+      setProfile(me);
+      setConversations(list.items);
+    } catch (error) {
+      setLoadFailed(true);
+      notify(describeError(error, "Couldn’t load your conversations."));
+    }
+  }
+
+  useEffect(() => {
+    load();
+    setSidebarCollapsed(localStorage.getItem(SIDEBAR_KEY) === "collapsed");
+    // Google's profile picture comes with the sign-in, not from the API.
+    createClient().auth.getSession().then(({ data }) => {
+      const metadata = data.session?.user.user_metadata ?? {};
+      setPicture(metadata.avatar_url || metadata.picture || null);
+    });
+  }, []);
+
+  useEffect(() => {
+    setSidebarOpen(false);
+    setAccountMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    function closeOnClickOutside(event: MouseEvent) {
+      if (!accountMenuRef.current?.contains(event.target as Node)) setAccountMenuOpen(false);
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setAccountMenuOpen(false);
+    }
+    document.addEventListener("mousedown", closeOnClickOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOnClickOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [accountMenuOpen]);
+
+  async function startConversation() {
+    setBusy("new");
+    try {
+      const conversation = await api<Conversation>("/api/conversations", { method: "POST", body: JSON.stringify({}) });
+      setConversations((items) => [conversation, ...(items ?? [])]);
+      router.push(`/conversations/${conversation.id}`);
+    } catch (error) {
+      notify(describeError(error, "Couldn’t start a conversation."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function deleteConversation(id: string) {
+    setBusy(`delete:${id}`);
+    try {
+      await api(`/api/conversations/${id}`, { method: "DELETE" });
+      setConversations((items) => (items ?? []).filter((item) => item.id !== id));
+      setDeletingId(null);
+      if (pathname === `/conversations/${id}`) router.push("/");
+    } catch (error) {
+      notify(describeError(error, "Couldn’t delete the conversation."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function collapseSidebar(collapsed: boolean) {
+    setSidebarCollapsed(collapsed);
+    localStorage.setItem(SIDEBAR_KEY, collapsed ? "collapsed" : "shown");
+  }
+
+  function openMemory() {
+    setAccountMenuOpen(false);
+    setMemoryOpen(true);
+  }
+
+  async function clearMemory() {
+    setBusy("clear-memory");
+    try {
+      await api("/api/me/memory", { method: "DELETE" });
+      setProfile((current) => current && { ...current, long_term_memory: "" });
+      setConfirmClearMemory(false);
+    } catch (error) {
+      notify(describeError(error, "Couldn’t clear the memory."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const onGeneral = pathname === "/" || pathname.startsWith("/conversations/");
+  const onAgents = pathname.startsWith("/agents") || pathname.startsWith("/sessions/");
+  const displayName = profile?.name || profile?.email?.split("@")[0] || "Your account";
+  const initial = displayName.slice(0, 1).toLocaleUpperCase();
+  const deleting = conversations?.find((item) => item.id === deletingId) ?? null;
+
+  return <ShellContext.Provider value={{ profile, conversations, loadFailed, sidebarCollapsed, openSidebar: () => setSidebarOpen(true), expandSidebar: () => collapseSidebar(false) }}>
+    <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
+      <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
+        <div className="brand-row">
+          <Link className="brand" href="/"><BackstageAvatar size={30} /> backstage<span className="brand-period">.</span></Link>
+          {demoMode && <span className="preview-badge">Preview</span>}
+          <button className="icon-button mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={18} /></button>
+          <button className="icon-button sidebar-collapse" onClick={() => collapseSidebar(true)} aria-label="Hide sidebar" title="Hide sidebar"><PanelLeftClose size={18} /></button>
+        </div>
+
+        <nav className="sidebar-nav" aria-label="Main">
+          <Link className="nav-item" href="/" aria-current={onGeneral ? "page" : undefined}><MessageCircle size={17} /> General</Link>
+          <Link className="nav-item" href="/agents" aria-current={onAgents ? "page" : undefined}><Users size={17} /> My Agents</Link>
+        </nav>
+
+        <div className="history-row">
+          <h2 className="history-label">CONVERSATIONS</h2>
+          <button className="icon-button" onClick={startConversation} aria-busy={busy === "new"} disabled={conversations === null} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
+        </div>
+        <div className="conversation-list">
+          {loadFailed && <p className="load-error" role="alert">Couldn’t load your conversations. <button onClick={load}>Try again</button></p>}
+          {conversations === null && !loadFailed && <div role="status" aria-label="Loading conversations">{[0, 1, 2, 3].map((row) => <Skeleton key={row} className="skeleton-conversation" />)}</div>}
+          {conversations?.length === 0 && <p className="sidebar-note">Your conversations with the General Assistant show up here.</p>}
+          {conversations?.map((conversation) => <div key={conversation.id} className={`conversation-item ${pathname === `/conversations/${conversation.id}` ? "conversation-active" : ""}`} aria-busy={busy === `delete:${conversation.id}`}>
+            <Link className="conversation-title" href={`/conversations/${conversation.id}`} aria-current={pathname === `/conversations/${conversation.id}` ? "page" : undefined} dir="auto">{conversation.title}</Link>
+            <button className="conversation-delete" onClick={() => setDeletingId(conversation.id)} aria-label={`Delete ${conversation.title}`} title="Delete"><Trash2 size={14} /></button>
+          </div>)}
+        </div>
+
+        <div className="sidebar-bottom">
+          <div className="profile-button">
+            <span className="profile-avatar">{profile === null ? null : picture && !pictureFailed ? <img src={picture} alt="" onError={() => setPictureFailed(true)} /> : initial}</span>
+            <span className="profile-copy">{profile === null ? <><Skeleton className="skeleton-name" /><Skeleton className="skeleton-email" /></> : <><b dir="auto">{displayName}</b><small>{profile.email ?? "Account"}</small></>}</span>
+            <div className="account-menu-wrap" ref={accountMenuRef}>
+              <button className="account-menu-trigger" type="button" aria-label="Account options" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}><MoreHorizontal size={19} /></button>
+              {accountMenuOpen && <div className="account-menu" role="menu">
+                <button type="button" role="menuitem" onClick={openMemory} disabled={profile === null}>What Backstage remembers</button>
+                <form action={signOut}><SubmitButton role="menuitem">Sign out</SubmitButton></form>
+              </div>}
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <main className="main-panel">{children}</main>
+      {sidebarOpen && <button className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Close menu" />}
+    </div>
+
+    {memoryOpen && <Dialog label="What Backstage remembers" onClose={() => setMemoryOpen(false)}>
+      <div className="dialog-header"><h2 className="dialog-title">What Backstage remembers</h2><button className="icon-button" onClick={() => setMemoryOpen(false)} aria-label="Close"><X size={18} /></button></div>
+      {profile?.long_term_memory ? <p className="memory-text" dir="auto">{profile.long_term_memory}</p> : <p className="dialog-body">Nothing yet. The assistant keeps what helps it plan your practice.</p>}
+      <div className="dialog-actions"><button className="button-danger" onClick={() => setConfirmClearMemory(true)} disabled={!profile?.long_term_memory}>Clear memory</button></div>
+    </Dialog>}
+    {confirmClearMemory && <ConfirmDialog title="Clear memory?" body="Backstage will forget everything it remembers about you. Your conversations and agents stay. This can’t be undone." confirmLabel="Clear memory" busy={busy === "clear-memory"} onConfirm={clearMemory} onCancel={() => setConfirmClearMemory(false)} />}
+    {deleting && <ConfirmDialog title="Delete this conversation?" body={`“${deleting.title}” and its messages will be permanently deleted.`} confirmLabel="Delete conversation" busy={busy === `delete:${deleting.id}`} onConfirm={() => deleteConversation(deleting.id)} onCancel={() => setDeletingId(null)} />}
+  </ShellContext.Provider>;
+}
