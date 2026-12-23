@@ -10,6 +10,31 @@ from backstage.voice import VoiceJob
 
 
 @pytest.mark.asyncio
+async def test_session_starts_only_after_room_connection(monkeypatch):
+    pytest.importorskip("livekit.agents")
+    from backstage import worker
+
+    job = VoiceJob(agent_type="general", user_id=uuid4(), conversation_id=uuid4())
+    room = SimpleNamespace()
+    participant = object()
+
+    async def connect():
+        room.local_participant = participant
+
+    async def start(**kwargs):
+        assert kwargs["room"].local_participant is participant
+
+    ctx = SimpleNamespace(
+        job=SimpleNamespace(metadata=job.model_dump_json()), room=room, connect=connect
+    )
+    session = SimpleNamespace(start=AsyncMock(side_effect=start))
+    monkeypatch.setitem(worker.SESSION_BUILDERS, "general", Mock(return_value=(session, object())))
+    monkeypatch.setattr(worker.krisp, "voice_isolation", lambda: None)
+    await worker.dispatch(ctx)
+    session.start.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["general", "role_playing"])
 async def test_dispatch_routes_one_session_and_refreshes_browser(kind, monkeypatch):
     pytest.importorskip("livekit.agents")

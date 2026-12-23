@@ -34,6 +34,7 @@ async def dispatch(ctx: JobContext) -> None:
         await ctx.room.local_participant.publish_data(b"changed", topic="backstage.refresh")
 
     session, agent = build_session(ctx, job, refresh)
+    await ctx.connect()
     await session.start(
         agent=agent,
         room=ctx.room,
@@ -44,7 +45,6 @@ async def dispatch(ctx: JobContext) -> None:
             audio_input=room_io.AudioInputOptions(noise_cancellation=krisp.voice_isolation()),
         ),
     )
-    await ctx.connect()
 
 
 if __name__ == "__main__":
