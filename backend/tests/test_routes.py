@@ -1,0 +1,70 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backstage import main
+from backstage.data.session import get_db_session
+
+USER_ID = uuid4()
+
+
+async def no_database():
+    yield None
+
+
+@pytest.fixture
+def client():
+    main.app.dependency_overrides[main.get_current_user] = lambda: USER_ID
+    main.app.dependency_overrides[get_db_session] = no_database
+    yield TestClient(main.app)
+    main.app.dependency_overrides.clear()
+
+
+def test_health_needs_no_sign_in():
+    response = TestClient(main.app).get("/api/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_unknown_paths_get_the_error_shape(client):
+    response = client.get("/api/nothing-here")
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+def test_invalid_input_gets_the_error_shape(client):
+    response = client.post(f"/api/conversations/{uuid4()}/messages", json={"content": ""})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert response.json()["error"]["message"].startswith("content:")
+
+
+@pytest.mark.parametrize("path", ["messages", "voice"])
+def test_chat_and_voice_check_the_conversation_then_say_not_ready(client, monkeypatch, path):
+    monkeypatch.setattr(
+        main.conversation_repository, "get_general", AsyncMock(return_value=SimpleNamespace())
+    )
+    response = client.post(f"/api/conversations/{uuid4()}/{path}", json={"content": "Hello"})
+    assert response.status_code == 501
+    assert response.json()["error"]["code"] == "AGENT_NOT_READY"
+
+
+@pytest.mark.parametrize("path", ["messages", "voice"])
+def test_chat_and_voice_refuse_conversations_that_are_not_the_users(client, monkeypatch, path):
+    monkeypatch.setattr(main.conversation_repository, "get_general", AsyncMock(return_value=None))
+    response = client.post(f"/api/conversations/{uuid4()}/{path}", json={"content": "Hello"})
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+def test_a_sixth_session_is_refused(client, monkeypatch):
+    monkeypatch.setattr(
+        main.training_agent_repository, "get_owned", AsyncMock(return_value=SimpleNamespace())
+    )
+    monkeypatch.setattr(main.training_session_repository, "start", AsyncMock(return_value=None))
+    response = client.post(f"/api/agents/{uuid4()}/sessions")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "SESSION_LIMIT_REACHED"

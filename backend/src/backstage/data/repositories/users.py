@@ -1,0 +1,18 @@
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backstage.data.models import User
+
+
+class UserRepository:
+    async def get_by_id(self, session: AsyncSession, user_id: UUID) -> User | None:
+        return await session.get(User, user_id)
+
+    async def clear_memory(self, session: AsyncSession, user_id: UUID) -> User | None:
+        user = await session.get(User, user_id)
+        if user is None:
+            return None
+        user.long_term_memory = ""
+        await session.commit()
+        return user
