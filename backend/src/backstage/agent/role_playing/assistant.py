@@ -43,10 +43,13 @@ training_agent_repository = TrainingAgentRepository()
 training_session_repository = TrainingSessionRepository()
 
 WRAP_UP_BEFORE = timedelta(minutes=1)
-OPENING = "Start the scene in character with one short line."
-WRAP_UP = "One minute is left. Bring the scene to a natural close within a reply or two."
-END_WHEN = "Only when the scene has reached a natural end: an agreement, a firm no or a goodbye."
-GOODBYE = "Say one short closing line in character."
+OPENING = "Begin the opening: greet the user in character, in one short line."
+WRAP_UP = "One minute is left. Move to the close within a reply or two."
+END_WHEN = (
+    "Only after the close: the topic is settled or time is nearly up, you have said what happens "
+    "next, and the user has had room for a last word."
+)
+GOODBYE = "Thank the user and say goodbye in character, in one short line."
 
 
 def seconds_until(moment: datetime) -> float:

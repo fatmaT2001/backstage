@@ -63,6 +63,10 @@ h1,h2,h3{font-weight:300}
 button:disabled{opacity:.45;cursor:not-allowed}
 .icon-button{width:34px;height:34px;border:0;border-radius:10px;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer;flex:none;transition:background .15s,color .15s}
 .icon-button:hover{background:rgba(var(--ink),.07);color:var(--text)}
+.theme-toggle{border-radius:50%;margin-left:auto}
+.theme-moon,[data-theme=light] .theme-sun{display:none}
+[data-theme=light] .theme-moon{display:block}
+.auth-page .theme-toggle{position:fixed;top:20px;right:20px;z-index:5}
 [aria-busy=true]{opacity:.5;cursor:progress;pointer-events:none;transition:opacity .15s}
 
 /* Shared states */

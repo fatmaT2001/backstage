@@ -1,10 +1,12 @@
 import { BackstageAvatar } from "../backstage-avatar";
 import { SubmitButton } from "../submit-button";
+import { ThemeToggle } from "../theme-toggle";
 import { signInWithGoogle } from "./actions";
 
 export default async function AuthPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const params = await searchParams;
   return <main className="auth-page">
+    <ThemeToggle />
     <section className="auth-card">
       <a className="brand auth-brand" href="/"><BackstageAvatar size={30} /> backstage<span className="brand-period">.</span></a>
       <div className="auth-kicker">BEFORE THE MOMENTS THAT MATTER</div>
