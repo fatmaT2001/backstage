@@ -28,6 +28,9 @@ class ConversationRepository:
         await session.refresh(conversation)
         return conversation
 
+    async def get_by_id(self, session: AsyncSession, conversation_id: UUID) -> Conversation | None:
+        return await session.get(Conversation, conversation_id)
+
     async def get_general(
         self, session: AsyncSession, conversation_id: UUID, user_id: UUID
     ) -> Conversation | None:

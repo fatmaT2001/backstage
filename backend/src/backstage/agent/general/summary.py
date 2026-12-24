@@ -4,7 +4,6 @@ plus the recent messages instead of the whole conversation."""
 import logging
 from uuid import UUID
 
-from backstage.data.models import Conversation
 from backstage.data.repositories.conversations import ConversationRepository
 from backstage.data.repositories.messages import MessageRepository
 from backstage.data.session import SessionFactory
@@ -23,7 +22,7 @@ async def summarize_old_messages(conversation_id: UUID) -> tuple[str, int] | Non
     """Folds the old messages into the summary. Returns the new summary and how many of the
     oldest messages it now covers, or None when nothing was folded."""
     async with SessionFactory() as db:
-        conversation = await db.get(Conversation, conversation_id)
+        conversation = await conversation_repository.get_by_id(db, conversation_id)
         if conversation is None:
             return None
         rows = await message_repository.list_after(

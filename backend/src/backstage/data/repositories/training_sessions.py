@@ -69,6 +69,29 @@ class TrainingSessionRepository:
         )
         return list(result)
 
+    async def list_for_user(
+        self,
+        session: AsyncSession,
+        user_id: UUID,
+        agent_id: UUID | None,
+        limit: int,
+        offset: int,
+    ) -> list[tuple[TrainingSession, str]]:
+        """The user's newest sessions, each with its agent's name, for one agent or all of them."""
+        query = (
+            select(TrainingSession, TrainingAgent.name)
+            .join(TrainingAgent, TrainingAgent.id == TrainingSession.agent_id)
+            .where(TrainingAgent.user_id == user_id)
+        )
+        if agent_id is not None:
+            query = query.where(TrainingAgent.id == agent_id)
+        rows = await session.execute(
+            query.order_by(TrainingSession.started_at.desc(), TrainingSession.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(rows)
+
     async def get_owned(
         self, session: AsyncSession, training_session_id: UUID, user_id: UUID
     ) -> TrainingSession | None:
