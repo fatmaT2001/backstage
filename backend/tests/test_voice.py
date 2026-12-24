@@ -72,8 +72,8 @@ async def spoken(agent, chat_ctx):
 async def test_call_speaks_the_answer_and_shows_each_tool(assistant, monkeypatch):
     seen = {}
 
-    async def answer(messages, summary, context, asked):
-        seen["messages"], seen["asked"] = messages, asked
+    async def answer(messages, summary, context, asked, plan):
+        seen["messages"], seen["asked"], seen["plan"] = messages, asked, plan
         yield {"type": "tool_start", "name": "manage_agents"}
         yield {"type": "tool_end", "name": "manage_agents", "ok": True}
         yield {"type": "text", "text": "Daniel is ready."}
@@ -89,6 +89,7 @@ async def test_call_speaks_the_answer_and_shows_each_tool(assistant, monkeypatch
     agent.refresh.assert_awaited_once()
     assert agent.last_steps == ["step"]
     assert seen["asked"] is None
+    assert seen["plan"] is None
     assert seen["messages"][-1].text == "Make me an interviewer"
 
 
@@ -97,7 +98,7 @@ async def test_call_passes_on_the_question_of_the_reply_just_before(assistant, m
     partner = str(uuid4())
     seen = {}
 
-    async def answer(messages, summary, context, asked):
+    async def answer(messages, summary, context, asked, plan):
         seen["asked"] = asked
         yield {"type": "text", "text": "Deleted."}
 
@@ -123,9 +124,55 @@ async def test_call_passes_on_the_question_of_the_reply_just_before(assistant, m
     assert seen["asked"] == partner
 
 
+PLAN = {
+    "name": "Tarek",
+    "role": "Your manager",
+    "persona": "Calm and brief.",
+    "scenario": "You ask Tarek for a raise.",
+    "difficulty": "medium",
+    "language": "English",
+    "training_objectives": [{"title": "Say your number early"}],
+}
+
+
+def tool_steps(answer: dict) -> list[dict]:
+    return messages_to_dict(
+        [
+            AIMessage("", tool_calls=[{"id": "1", "name": "manage_agents", "args": {}}]),
+            ToolMessage(json.dumps(answer), tool_call_id="1", name="manage_agents"),
+        ]
+    )
+
+
+@pytest.mark.asyncio
+async def test_call_passes_on_the_plan_just_before_and_shows_the_new_card(assistant, monkeypatch):
+    agent_id = str(uuid4())
+    seen = {}
+
+    async def answer(messages, summary, context, asked, plan):
+        seen["plan"] = plan
+        yield {"type": "text", "text": "Tarek is ready."}
+        yield {"type": "steps", "steps": tool_steps({"created": agent_id, **PLAN})}
+
+    monkeypatch.setattr(assistant, "stream_answer", answer)
+    chat_ctx = assistant.ChatContext.empty()
+    chat_ctx.add_message(role="user", content="Set up my manager")
+    proposal = chat_ctx.add_message(role="assistant", content="Here's Tarek.")
+    chat_ctx.add_message(role="user", content="Create it")
+    agent = make_agent(assistant, chat_ctx)
+    agent.show_card = AsyncMock()
+    agent.steps[proposal.id] = tool_steps({"plan": PLAN})
+
+    await spoken(agent, chat_ctx)
+
+    assert seen["plan"] == PLAN
+    shown = agent.show_card.await_args.args[0]
+    assert (shown["status"], shown["agent_id"], shown["name"]) == ("created", agent_id, "Tarek")
+
+
 @pytest.mark.asyncio
 async def test_call_says_sorry_in_the_users_language_when_no_model_answers(assistant, monkeypatch):
-    async def answer(messages, summary, context, asked):
+    async def answer(messages, summary, context, asked, plan):
         raise RuntimeError("429 Too Many Requests")
         yield
 

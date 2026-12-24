@@ -6,6 +6,7 @@ it is committed, so typed chat and later calls pick up where the call ended.
 """
 
 import asyncio
+import json
 import logging
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -25,6 +26,7 @@ from livekit.agents import (
 )
 from livekit.plugins import langchain
 
+from backstage.agent.general.card import agent_card, proposed_agent
 from backstage.agent.general.consent import asked_to_delete, stream_answer, without_question
 from backstage.agent.general.context import GeneralContext
 from backstage.agent.general.graph import get_graph, to_messages
@@ -72,6 +74,7 @@ class GeneralAgent(Agent):
         steps: dict[str, list[dict]],
         show_tool: Callable[[str], Awaitable[None]],
         refresh: Callable[[], Awaitable[None]],
+        show_card: Callable[[dict], Awaitable[None]] | None = None,
     ) -> None:
         super().__init__(
             instructions="",
@@ -85,6 +88,7 @@ class GeneralAgent(Agent):
         self.last_steps: list[dict] = []
         self.show_tool = show_tool
         self.refresh = refresh
+        self.show_card = show_card
         self.typed: list[str] = []
 
     async def handle_text(self, text: str) -> None:
@@ -109,13 +113,14 @@ class GeneralAgent(Agent):
             for item in items
             for message in to_messages(item.role, item.text_content, self.steps.get(item.id, []))
         ]
-        asked = None
+        asked = plan = None
         if len(items) > 1 and items[-2].role == "assistant":
-            asked = asked_to_delete(self.steps.get(items[-2].id, []))
+            previous = self.steps.get(items[-2].id, [])
+            asked, plan = asked_to_delete(previous), proposed_agent(previous)
         self.last_steps = []
         spoke = False
         try:
-            async for event in stream_answer(messages, self.summary, self.context, asked):
+            async for event in stream_answer(messages, self.summary, self.context, asked, plan):
                 if event["type"] == "text":
                     spoke = True
                     yield event["text"]
@@ -127,6 +132,9 @@ class GeneralAgent(Agent):
                         await self.refresh()
                 elif event["type"] == "steps":
                     self.last_steps = event["steps"]
+                    card = agent_card(event["steps"])
+                    if card and self.show_card:
+                        await self.show_card(card)
         except Exception as error:
             failure = failure_of(error)
             if failure is Failure.RATE_LIMITED:
@@ -163,6 +171,14 @@ async def build_session(
         except Exception:
             logger.exception("[voice] tool status message failed")
 
+    async def show_card(card: dict) -> None:
+        try:
+            await ctx.room.local_participant.publish_data(
+                json.dumps(card, ensure_ascii=False).encode(), topic="backstage.card", reliable=True
+            )
+        except Exception:
+            logger.exception("[voice] card message failed")
+
     async def changed() -> None:
         try:
             await refresh()
@@ -176,6 +192,7 @@ async def build_session(
         steps,
         show_tool,
         changed,
+        show_card,
     )
 
     session = AgentSession(

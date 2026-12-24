@@ -54,19 +54,31 @@ async def test_checks_context_and_ownership(db):
 
 
 @pytest.mark.asyncio
-async def test_create_recovers_from_conflict_and_never_exceeds_limit(db):
-    db.scalar.side_effect = [CID, None, AID]
+async def test_create_only_proposes_and_checks_the_limit(db):
+    db.scalar.side_effect = [CID, 4]
     result = await tools.manage_agents.ainvoke(CREATE, config=CONFIG)
-    assert result["created"] == str(AID)
-    assert result["training_objectives"] == CREATE["training_objectives"]
+    assert result == {"plan": {field: CREATE[field] for field in tools.PLAN_FIELDS}}
+    assert UID in db.scalar.call_args.args[0].compile().params.values()
+    assert db.scalar.await_count == 2
+    db.scalar.reset_mock()
+    db.scalar.side_effect = [CID, 5]
+    result = await tools.manage_agents.ainvoke(CREATE, config=CONFIG)
+    assert result["error"] == tools.LIMIT_REACHED
+
+
+@pytest.mark.asyncio
+async def test_saving_a_plan_recovers_from_conflict_and_never_exceeds_limit(db):
+    plan = {field: CREATE[field] for field in tools.PLAN_FIELDS}
+    db.scalar.side_effect = [None, AID]
+    assert await tools.save_agent(UID, plan) == {"created": str(AID), **plan}
     statement = db.scalar.call_args.args[0]
     assert "ON CONFLICT (user_id, slot) DO NOTHING" in str(statement)
     assert statement.compile().params["slot"] == 2
     assert statement.compile().params["user_id"] == UID
     db.scalar.reset_mock()
-    db.scalar.side_effect = [CID, *([None] * 5)]
-    assert "limit" in (await tools.manage_agents.ainvoke(CREATE, config=CONFIG))["error"]
-    assert db.scalar.await_count == 6
+    db.scalar.side_effect = [None] * 5
+    assert (await tools.save_agent(UID, plan))["error"] == tools.LIMIT_REACHED
+    assert db.scalar.await_count == 5
 
 
 @pytest.mark.asyncio

@@ -1,6 +1,5 @@
 """The Role-playing Agent's call and the Evaluation Agent's report, without a network or database."""
 
-import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -64,10 +63,11 @@ def test_overall_score_is_none_when_nothing_was_assessed():
 
 def test_prompt_gives_the_partner_and_the_objectives():
     built = prompt.build_prompt(make_partner())
-    data = json.loads(built.split("Character and scene: ", 1)[1])
-    assert data["name"] == "Salma"
-    assert data["training_objectives"] == [objective["title"] for objective in OBJECTIVES]
-    assert data["language"] == "English"
+    assert built.startswith("## Persona\nYou are Salma,")
+    assert "Who you are to the user: Your manager." in built
+    assert "State the request early; Repeat it when brushed off" in built
+    assert "YOU MUST RESPOND UNMISTAKABLY IN ENGLISH." in built
+    assert prompt.DIFFICULTY["medium"] in built
 
 
 @pytest.mark.asyncio

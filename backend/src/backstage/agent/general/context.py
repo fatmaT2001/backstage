@@ -11,7 +11,7 @@ class GeneralContext:
     conversation_id: UUID
     channel: str = "text"
     pending: dict | None = None
-    created: bool = False
+    proposed: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     @property

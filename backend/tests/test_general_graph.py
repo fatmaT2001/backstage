@@ -1,4 +1,4 @@
-"""Run the compiled agent with scripted model replies, and the delete consent around it."""
+"""Run the compiled agent with scripted model replies, and the consent around it."""
 
 import json
 from types import SimpleNamespace
@@ -9,7 +9,7 @@ import pytest
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage, messages_to_dict
 
-from backstage.agent.general import consent, graph, middleware, tools
+from backstage.agent.general import card, consent, graph, middleware, tools
 from backstage.agent.general.context import GeneralContext
 
 
@@ -160,3 +160,64 @@ def test_steps_saved_in_another_shape_are_skipped():
     assert [type(message) for message in messages] == [AIMessage, AIMessage]
     assert consent.asked_to_delete([{"name": "manage_agents"}]) is None
     assert graph.to_messages("user", "Hi", None)[0].content == "Hi"
+
+
+PLAN = {
+    "name": "Tarek",
+    "role": "Your manager",
+    "persona": "Calm and brief.",
+    "scenario": "You ask Tarek for a raise.",
+    "difficulty": "medium",
+    "language": "English",
+    "training_objectives": [{"title": "Say your number early"}],
+}
+
+
+@pytest.mark.asyncio
+async def test_a_proposal_saves_nothing_and_leaves_a_plan_card(db, monkeypatch):
+    db.scalar.side_effect = [uuid4(), 0]
+    call = {"id": "1", "name": "manage_agents", "args": {"action": "create", **PLAN}}
+    script(monkeypatch, AIMessage("", tool_calls=[call]), AIMessage("Here's Tarek."))
+
+    *_, last = await collect(
+        graph.stream_events([HumanMessage("Go")], "", GeneralContext(uuid4(), uuid4()))
+    )
+
+    assert db.scalar.await_count == 2
+    assert card.proposed_agent(last["steps"]) == PLAN
+    assert card.agent_card(last["steps"]) == {"status": "plan", "agent_id": None, **PLAN}
+
+
+@pytest.mark.asyncio
+async def test_a_plain_yes_to_the_plan_saves_it_without_the_model(monkeypatch):
+    agent_id = str(uuid4())
+    save = AsyncMock(return_value={"created": agent_id, **PLAN})
+    monkeypatch.setattr(consent, "save_agent", save)
+    monkeypatch.setattr(graph, "get_graph", lambda: pytest.fail("the model must not run"))
+    context = GeneralContext(uuid4(), uuid4())
+
+    events = await collect(
+        consent.stream_answer([HumanMessage("Create it")], "", context, None, PLAN)
+    )
+
+    save.assert_awaited_once_with(context.user_id, PLAN)
+    assert [event["type"] for event in events] == ["tool_start", "tool_end", "text", "steps"]
+    assert events[2]["text"] == consent.ready("Tarek", arabic=False)
+    assert card.agent_card(events[3]["steps"])["agent_id"] == agent_id
+    assert card.proposed_agent(events[3]["steps"]) is None
+
+
+@pytest.mark.asyncio
+async def test_a_change_to_the_plan_goes_to_the_model(db, monkeypatch):
+    script(monkeypatch, AIMessage("Sure, a tougher Tarek."))
+    save = AsyncMock()
+    monkeypatch.setattr(consent, "save_agent", save)
+
+    events = await collect(
+        consent.stream_answer(
+            [HumanMessage("Make him tougher")], "", GeneralContext(uuid4(), uuid4()), None, PLAN
+        )
+    )
+
+    save.assert_not_awaited()
+    assert {"type": "text", "text": "Sure, a tougher Tarek."} in events

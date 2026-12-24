@@ -59,7 +59,7 @@ async def monitor_tool(
     name = call["name"]
     async with context.lock:
         if context.pending or (
-            context.created and name == "manage_agents" and call["args"].get("action") == "create"
+            context.proposed and name == "manage_agents" and call["args"].get("action") == "create"
         ):
             return ToolMessage(
                 "Action already requested. Report the previous result.",
@@ -81,8 +81,8 @@ async def monitor_tool(
             data = json.loads(result.text)
             if data.get("confirmation_required"):
                 context.pending = data
-            if data.get("created"):
-                context.created = True
+            if data.get("plan"):
+                context.proposed = True
         return result
 
 

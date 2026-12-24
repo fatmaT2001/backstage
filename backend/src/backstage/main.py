@@ -3,7 +3,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 import jwt
@@ -11,10 +11,11 @@ from fastapi import Depends, FastAPI, Header, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from backstage.agent.general.card import agent_card, proposed_agent
 from backstage.config import settings
 from backstage.data.models import (
     ConversationType,
@@ -175,6 +176,22 @@ class ConversationList(ResponseModel):
     items: list[ConversationResponse]
 
 
+class TrainingObjective(ResponseModel):
+    title: str
+
+
+class AgentCard(ResponseModel):
+    status: Literal["plan", "created"]
+    agent_id: UUID | None
+    name: str
+    role: str
+    persona: str
+    scenario: str
+    difficulty: Difficulty
+    language: str
+    training_objectives: list[TrainingObjective]
+
+
 class MessageResponse(ResponseModel):
     id: UUID
     conversation_id: UUID
@@ -182,14 +199,18 @@ class MessageResponse(ResponseModel):
     content: str
     modality: MessageModality
     created_at: datetime
+    tool_calls: list[dict] = Field(default=[], exclude=True)
+
+    @computed_field
+    @property
+    def card(self) -> AgentCard | None:
+        """The partner this reply proposed or created."""
+        found = agent_card(self.tool_calls)
+        return AgentCard.model_validate(found) if found else None
 
 
 class MessageList(ResponseModel):
     items: list[MessageResponse]
-
-
-class TrainingObjective(ResponseModel):
-    title: str
 
 
 class AgentResponse(ResponseModel):
@@ -404,14 +425,15 @@ async def send_message(
         for message in agent.to_messages(row.role, row.content, row.tool_calls)
     ]
     messages.append(agent.to_message("user", payload.content))
-    asked = None
+    asked = plan = None
     if rows and rows[-1].role == MessageRole.ASSISTANT:
         asked = asked_to_delete(rows[-1].tool_calls)
+        plan = proposed_agent(rows[-1].tool_calls)
 
     async def run():
         parts, steps = [], []
         async for event in stream_answer(
-            messages, summary, GeneralContext(user_id, conversation_id), asked
+            messages, summary, GeneralContext(user_id, conversation_id), asked, plan
         ):
             if event["type"] == "steps":
                 steps = event["steps"]

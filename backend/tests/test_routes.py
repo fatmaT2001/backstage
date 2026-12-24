@@ -130,3 +130,40 @@ def test_a_new_session_comes_with_its_role_playing_call(client, monkeypatch):
         "user_id": str(USER_ID),
         "conversation_id": str(conversation_id),
     }
+
+
+def test_a_reply_shows_the_card_of_the_partner_it_proposed():
+    plan = {
+        "name": "Tarek",
+        "role": "Your manager",
+        "persona": "Calm and brief.",
+        "scenario": "You ask Tarek for a raise.",
+        "difficulty": "medium",
+        "language": "English",
+        "training_objectives": [{"title": "Say your number early"}],
+    }
+    steps = [
+        {"type": "ai", "data": {"content": "", "tool_calls": []}},
+        {
+            "type": "tool",
+            "data": {
+                "name": "manage_agents",
+                "status": "success",
+                "content": json.dumps({"plan": plan}),
+            },
+        },
+    ]
+    row = SimpleNamespace(
+        id=uuid4(),
+        conversation_id=uuid4(),
+        role="assistant",
+        content="Here's Tarek.",
+        modality="text",
+        created_at=datetime.now(UTC),
+        tool_calls=steps,
+    )
+
+    shown = main.MessageResponse.model_validate(row).model_dump(mode="json")
+
+    assert "tool_calls" not in shown
+    assert shown["card"] == {"status": "plan", "agent_id": None, **plan}
