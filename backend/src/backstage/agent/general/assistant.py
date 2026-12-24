@@ -26,10 +26,8 @@ from livekit.agents import (
 )
 from livekit.plugins import langchain
 
-from backstage.agent.general.card import agent_card, proposed_agent
-from backstage.agent.general.consent import asked_to_delete, stream_answer, without_question
 from backstage.agent.general.context import GeneralContext
-from backstage.agent.general.graph import get_graph, to_messages
+from backstage.agent.general.graph import get_graph, stream_events, to_messages
 from backstage.agent.general.speech import make_stt
 from backstage.agent.general.summary import SUMMARIZE_AFTER, summarize_old_messages
 from backstage.config import settings
@@ -58,7 +56,7 @@ SORRY = {
     ),
 }
 
-CHANGES = {"manage_agents", "update_memory"}
+CHANGES = {"create_agent", "update_agent", "delete_agent", "update_memory"}
 
 
 def speech_language(text: str) -> str:
@@ -74,7 +72,7 @@ class GeneralAgent(Agent):
         steps: dict[str, list[dict]],
         show_tool: Callable[[str], Awaitable[None]],
         refresh: Callable[[], Awaitable[None]],
-        show_card: Callable[[dict], Awaitable[None]] | None = None,
+        show_card: Callable[[dict], Awaitable[None]],
     ) -> None:
         super().__init__(
             instructions="",
@@ -113,14 +111,10 @@ class GeneralAgent(Agent):
             for item in items
             for message in to_messages(item.role, item.text_content, self.steps.get(item.id, []))
         ]
-        asked = plan = None
-        if len(items) > 1 and items[-2].role == "assistant":
-            previous = self.steps.get(items[-2].id, [])
-            asked, plan = asked_to_delete(previous), proposed_agent(previous)
         self.last_steps = []
         spoke = False
         try:
-            async for event in stream_answer(messages, self.summary, self.context, asked, plan):
+            async for event in stream_events(messages, self.summary, self.context):
                 if event["type"] == "text":
                     spoke = True
                     yield event["text"]
@@ -128,13 +122,12 @@ class GeneralAgent(Agent):
                     await self.show_tool(event["name"])
                 elif event["type"] == "tool_end":
                     await self.show_tool("")
+                    if event["card"]:
+                        await self.show_card(event["card"])
                     if event["ok"] and event["name"] in CHANGES:
                         await self.refresh()
                 elif event["type"] == "steps":
                     self.last_steps = event["steps"]
-                    card = agent_card(event["steps"])
-                    if card and self.show_card:
-                        await self.show_card(card)
         except Exception as error:
             failure = failure_of(error)
             if failure is Failure.RATE_LIMITED:
@@ -171,7 +164,26 @@ async def build_session(
         except Exception:
             logger.exception("[voice] tool status message failed")
 
+    save_lock = asyncio.Lock()
+    saves: set[asyncio.Task] = set()
+
+    async def save(
+        role: MessageRole, modality: MessageModality, content: str, steps: list[dict]
+    ) -> None:
+        async with save_lock, SessionFactory() as db:
+            await message_repository.create(
+                db, job.conversation_id, job.user_id, role, modality, content, steps
+            )
+
+    def save_later(
+        role: MessageRole, modality: MessageModality, content: str, steps: list[dict]
+    ) -> None:
+        task = asyncio.create_task(save(role, modality, content, steps))
+        saves.add(task)
+        task.add_done_callback(saves.discard)
+
     async def show_card(card: dict) -> None:
+        """A partner card a tool answered with. It is saved with the reply's steps."""
         try:
             await ctx.room.local_participant.publish_data(
                 json.dumps(card, ensure_ascii=False).encode(), topic="backstage.card", reliable=True
@@ -186,7 +198,7 @@ async def build_session(
             logger.exception("[voice] refresh message failed")
 
     agent = GeneralAgent(
-        GeneralContext(job.user_id, job.conversation_id, channel="voice"),
+        GeneralContext(job.user_id, channel="voice"),
         summary,
         chat_ctx,
         steps,
@@ -222,17 +234,6 @@ async def build_session(
         if event.is_final:
             session.tts.update_options(language=speech_language(event.transcript))
 
-    save_lock = asyncio.Lock()
-    saves: set[asyncio.Task] = set()
-
-    async def save(
-        role: MessageRole, modality: MessageModality, content: str, steps: list[dict]
-    ) -> None:
-        async with save_lock, SessionFactory() as db:
-            await message_repository.create(
-                db, job.conversation_id, job.user_id, role, modality, content, steps
-            )
-
     unsummarized = len(rows)
     folding: asyncio.Task | None = None
 
@@ -254,17 +255,11 @@ async def build_session(
             modality = MessageModality.VOICE
             if item.role == "assistant":
                 steps, agent.last_steps = agent.last_steps, []
-                if item.interrupted:
-                    steps = without_question(steps)
                 agent.steps[item.id] = steps
             elif item.text_content in agent.typed:
                 agent.typed.remove(item.text_content)
                 modality = MessageModality.TEXT
-            task = asyncio.create_task(
-                save(MessageRole(item.role), modality, item.text_content, steps)
-            )
-            saves.add(task)
-            task.add_done_callback(saves.discard)
+            save_later(MessageRole(item.role), modality, item.text_content, steps)
             unsummarized += 1
             running = folding is not None and not folding.done()
             if item.role == "assistant" and unsummarized > SUMMARIZE_AFTER and not running:

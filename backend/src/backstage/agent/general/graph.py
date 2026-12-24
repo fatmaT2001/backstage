@@ -21,6 +21,7 @@ from langchain_core.messages import (
 )
 
 from backstage.llms import configured_models, single_call_model
+from backstage.schemas import AgentCard
 
 from .context import GeneralContext
 from .middleware import general_prompt, load_user, log_model_errors, monitor_tool
@@ -81,15 +82,16 @@ def to_messages(role: str, text: str, steps: list[dict] | None) -> list[BaseMess
 async def stream_events(
     messages: list[BaseMessage], summary: str, context: GeneralContext
 ) -> AsyncIterator[dict]:
-    """The run as events: each tool's start and end, then the answer, then the run's steps to
-    save with it. Only the last model call's words are the answer: what the model writes
-    before a tool call is never shown or spoken, the status says what is happening instead."""
+    """The run as events: each tool's start and end, with the partner card when its answer is
+    one, then the answer, then the run's steps to save with it. Only the last model call's words
+    are the answer: what the model writes before a tool call is never shown or spoken, the status
+    says what is happening instead."""
     state = {"messages": messages, "summary": summary}
     steps = []
-    async for update in get_graph().astream(
+    async for chunk in get_graph().astream(
         state, config=context.config, context=context, stream_mode="updates"
     ):
-        for node, changes in update.items():
+        for node, changes in chunk.items():
             for message in (changes or {}).get("messages", []):
                 if node == "model" and message.tool_calls:
                     steps.append(to_step(message))
@@ -99,10 +101,12 @@ async def stream_events(
                     yield {"type": "text", "text": message.text}
                 elif node == "tools":
                     steps.append(to_step(message))
+                    card = AgentCard.from_answer(message.text)
                     yield {
                         "type": "tool_end",
                         "name": message.name,
                         "ok": message.status != "error",
+                        "card": card.model_dump(mode="json") if card else None,
                     }
     yield {"type": "steps", "steps": messages_to_dict(steps)}
 
