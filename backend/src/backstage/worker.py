@@ -4,11 +4,12 @@ from livekit.agents import AgentServer, AgentSession, JobContext, JobProcess, cl
 from livekit.plugins import krisp, silero
 
 from backstage.agent.general.assistant import build_session as general_session
+from backstage.agent.role_playing.assistant import build_session as role_playing_session
 from backstage.config import settings
 from backstage.voice import AGENT_NAME, VoiceJob
 
 # Register each voice pipeline here when ready. Never substitute a different agent.
-SESSION_BUILDERS = {"general": general_session}
+SESSION_BUILDERS = {"general": general_session, "role_playing": role_playing_session}
 
 
 def prewarm(proc: JobProcess) -> None:
@@ -19,6 +20,7 @@ server = AgentServer(
     ws_url=settings.livekit_url,
     api_key=settings.livekit_api_key,
     api_secret=settings.livekit_api_secret,
+    shutdown_process_timeout=90,
 )
 server.setup_fnc = prewarm
 

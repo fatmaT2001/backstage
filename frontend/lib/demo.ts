@@ -244,7 +244,7 @@ function demoAnswer(data: DemoData, method: string, [resource, id, child]: strin
     if (child === "end" && method === "POST") {
       if (session.status === "active") {
         const ended = Math.min(Date.now(), new Date(session.started_at).getTime() + SESSION_LIMIT);
-        session.status = "completed";
+        session.status = "abandoned";
         session.ended_at = new Date(ended).toISOString();
         session.duration_seconds = Math.floor((ended - new Date(session.started_at).getTime()) / 1000);
       }

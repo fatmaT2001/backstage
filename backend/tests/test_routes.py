@@ -1,9 +1,12 @@
+import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from livekit import api
 
 from backstage import main
 from backstage.data.session import get_db_session
@@ -62,7 +65,16 @@ def test_chat_and_voice_refuse_conversations_that_are_not_the_users(client, monk
     assert response.json()["error"]["code"] == "NOT_FOUND"
 
 
+def voice_ready(monkeypatch):
+    monkeypatch.setattr(main.settings, "livekit_url", "wss://example.test")
+    monkeypatch.setattr(main.settings, "livekit_api_key", "test-key")
+    monkeypatch.setattr(
+        main.settings, "livekit_api_secret", "local-only-test-secret-for-livekit-1234"
+    )
+
+
 def test_a_sixth_session_is_refused(client, monkeypatch):
+    voice_ready(monkeypatch)
     monkeypatch.setattr(
         main.training_agent_repository, "get_owned", AsyncMock(return_value=SimpleNamespace())
     )
@@ -70,3 +82,51 @@ def test_a_sixth_session_is_refused(client, monkeypatch):
     response = client.post(f"/api/agents/{uuid4()}/sessions")
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "SESSION_LIMIT_REACHED"
+
+
+def test_a_session_does_not_start_without_voice(client, monkeypatch):
+    monkeypatch.setattr(main.settings, "livekit_url", "")
+    monkeypatch.setattr(
+        main.training_agent_repository, "get_owned", AsyncMock(return_value=SimpleNamespace())
+    )
+    start = AsyncMock()
+    monkeypatch.setattr(main.training_session_repository, "start", start)
+    response = client.post(f"/api/agents/{uuid4()}/sessions")
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "AGENT_NOT_READY"
+    start.assert_not_awaited()
+
+
+def test_a_new_session_comes_with_its_role_playing_call(client, monkeypatch):
+    voice_ready(monkeypatch)
+    conversation_id = uuid4()
+    started = SimpleNamespace(
+        id=uuid4(),
+        agent_id=uuid4(),
+        conversation_id=conversation_id,
+        title="Session 01",
+        status="active",
+        started_at=datetime.now(UTC),
+        ended_at=None,
+        duration_seconds=None,
+        report=None,
+    )
+    monkeypatch.setattr(
+        main.training_agent_repository, "get_owned", AsyncMock(return_value=SimpleNamespace())
+    )
+    monkeypatch.setattr(main.training_session_repository, "start", AsyncMock(return_value=started))
+    response = client.post(f"/api/agents/{uuid4()}/sessions")
+    assert response.status_code == 201
+    body = response.json()
+    assert body["title"] == "Session 01"
+    assert body["voice"]["url"] == "wss://example.test"
+    claims = api.TokenVerifier("test-key", "local-only-test-secret-for-livekit-1234").verify(
+        body["voice"]["token"]
+    )
+    assert not claims.video.can_publish_data
+    (dispatch,) = claims.room_config.agents
+    assert json.loads(dispatch.metadata) == {
+        "agent_type": "role_playing",
+        "user_id": str(USER_ID),
+        "conversation_id": str(conversation_id),
+    }

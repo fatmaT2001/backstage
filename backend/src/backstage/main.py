@@ -240,6 +240,17 @@ class SessionList(ResponseModel):
     items: list[SessionResponse]
 
 
+class VoiceConnection(BaseModel):
+    url: str
+    token: str
+
+
+class StartedSession(SessionResponse):
+    """A new session, with what the browser needs to join its call."""
+
+    voice: VoiceConnection
+
+
 def error_responses(*status_codes: int) -> dict:
     """The errors a route can answer with, for the API docs."""
     return {status_code: {"model": ErrorResponse} for status_code in status_codes}
@@ -529,16 +540,18 @@ async def list_sessions(
 @app.post(
     "/api/agents/{agent_id}/sessions",
     status_code=status.HTTP_201_CREATED,
-    responses=error_responses(401, 404, 409, 422),
+    responses=error_responses(401, 404, 409, 422, 503),
 )
 async def start_session(
     agent_id: UUID, user_id: CurrentUser, session: DatabaseSession
-) -> SessionResponse:
-    """Starts a session with its role-playing conversation. The call itself comes with the
-    Role-playing Agent."""
+) -> StartedSession:
+    """Starts a session with its role-playing conversation, and dispatches the Role-playing
+    Agent into its call. Voice is checked first, so a session never takes a slot it cannot use."""
     agent = await training_agent_repository.get_owned(session, agent_id, user_id)
     if agent is None:
         raise not_found("Agent")
+    if not all((settings.livekit_url, settings.livekit_api_key, settings.livekit_api_secret)):
+        raise ApiError(503, ErrorCode.AGENT_NOT_READY, "Voice is not configured.")
     training_session = await training_session_repository.start(session, agent)
     if training_session is None:
         raise ApiError(
@@ -546,7 +559,10 @@ async def start_session(
             ErrorCode.SESSION_LIMIT_REACHED,
             "This agent has used all five sessions.",
         )
-    return SessionResponse.model_validate(training_session)
+    voice = create_voice_token(user_id, training_session.conversation_id, agent_type="role_playing")
+    return StartedSession(
+        **SessionResponse.model_validate(training_session).model_dump(), voice=voice
+    )
 
 
 @app.get("/api/sessions/{session_id}", responses=error_responses(401, 404, 422))
@@ -564,7 +580,8 @@ async def get_session(
 async def end_session(
     session_id: UUID, user_id: CurrentUser, session: DatabaseSession
 ) -> SessionResponse:
-    """Ends the session. The report stays null until the Evaluation Agent exists."""
+    """Ends the session. When the call closes, the voice worker writes the report if the
+    user spoke; until then it is null."""
     training_session = await training_session_repository.end(session, session_id, user_id)
     if training_session is None:
         raise not_found("Session")

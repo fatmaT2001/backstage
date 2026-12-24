@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { api, ApiError, type Agent, type List, type Message, type TrainingSession } from "@/lib/api";
-import { sessionScore } from "@/lib/sessions";
+import { reportPending, sessionScore } from "@/lib/sessions";
 import { dayLabel, durationLabel } from "@/lib/time";
 import { AgentAvatar } from "../../../agent-avatar";
 import { Topbar } from "../../../app-shell";
@@ -50,6 +50,17 @@ export default function SessionDetails() {
     load();
   }, [id]);
 
+  const waitingForReport = session !== null && reportPending(session);
+  useEffect(() => {
+    if (!waitingForReport) return;
+    const timer = setInterval(async () => {
+      try {
+        setSession(await api<TrainingSession>(`/api/sessions/${id}`));
+      } catch {}
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [waitingForReport, id]);
+
   function switchTab(event: KeyboardEvent) {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     const next = tab === "report" ? "transcript" : "report";
@@ -85,7 +96,7 @@ export default function SessionDetails() {
 
         <section id="session-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="session-panel">
           {tab === "report" && (session.status === "active" ? <p className="empty-note">This session is still in progress. The report comes after it ends.</p>
-            : report === null ? <p className="empty-note">No report for this session yet. Feedback arrives once evaluation is ready.</p>
+            : report === null ? <p className="empty-note" role="status">{waitingForReport ? "Writing your report…" : session.status === "abandoned" ? "Nothing was said in this session, so there’s no report." : "No report for this session."}</p>
             : <div className="report">
               <div className="report-overall">
                 <span className="report-score">{report.overall_score === null ? "Not assessed" : <>{report.overall_score}<small>/100</small></>}</span>

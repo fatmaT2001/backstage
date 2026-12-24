@@ -1,12 +1,14 @@
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Case, Select, case, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backstage.data.models import (
     Conversation,
     ConversationType,
+    Message,
+    MessageRole,
     SessionStatus,
     TrainingAgent,
     TrainingSession,
@@ -25,6 +27,16 @@ def owned_session_query(training_session_id: UUID, user_id: UUID) -> Select:
     )
 
 
+def closed_status() -> Case:
+    """Completed when the user said something in the session, else abandoned: no report, and
+    the slot stays used."""
+    user_spoke = exists().where(
+        Message.conversation_id == TrainingSession.conversation_id,
+        Message.role == MessageRole.USER,
+    )
+    return case((user_spoke, SessionStatus.COMPLETED.value), else_=SessionStatus.ABANDONED.value)
+
+
 class TrainingSessionRepository:
     async def close_expired(self, session: AsyncSession, user_id: UUID) -> None:
         """Closes the user's sessions still active past the time limit, at the limit. Nothing
@@ -39,7 +51,7 @@ class TrainingSessionRepository:
                 ),
             )
             .values(
-                status=SessionStatus.COMPLETED,
+                status=closed_status(),
                 ended_at=TrainingSession.started_at + SESSION_TIME_LIMIT,
             )
             .execution_options(synchronize_session=False)
@@ -62,6 +74,20 @@ class TrainingSessionRepository:
     ) -> TrainingSession | None:
         await self.close_expired(session, user_id)
         return await session.scalar(owned_session_query(training_session_id, user_id))
+
+    async def get_for_conversation(
+        self, session: AsyncSession, conversation_id: UUID, user_id: UUID
+    ) -> TrainingSession | None:
+        """The user's session that a role-playing conversation belongs to."""
+        await self.close_expired(session, user_id)
+        return await session.scalar(
+            select(TrainingSession)
+            .join(TrainingAgent, TrainingAgent.id == TrainingSession.agent_id)
+            .where(
+                TrainingSession.conversation_id == conversation_id,
+                TrainingAgent.user_id == user_id,
+            )
+        )
 
     async def start(self, session: AsyncSession, agent: TrainingAgent) -> TrainingSession | None:
         """Starts a session in the agent's first free slot, together with its role-playing
@@ -95,14 +121,15 @@ class TrainingSessionRepository:
         self, session: AsyncSession, training_session_id: UUID, user_id: UUID
     ) -> TrainingSession | None:
         """Ends an active session now, or at the time limit if that has passed. A closed session
-        comes back unchanged, so ending it twice does nothing more."""
+        comes back unchanged, so ending it twice does nothing more. The voice worker and the
+        page both end it, whichever comes first."""
         training_session = await session.scalar(
             owned_session_query(training_session_id, user_id).with_for_update(of=TrainingSession)
         )
         if training_session is None:
             return None
         if training_session.status == SessionStatus.ACTIVE:
-            training_session.status = SessionStatus.COMPLETED
+            training_session.status = closed_status()
             # The database clock, the same one that set started_at.
             training_session.ended_at = func.least(
                 func.now(), TrainingSession.started_at + SESSION_TIME_LIMIT
@@ -110,3 +137,15 @@ class TrainingSessionRepository:
             await session.commit()
             await session.refresh(training_session)
         return training_session
+
+    async def save_report(
+        self, session: AsyncSession, training_session_id: UUID, report: dict
+    ) -> None:
+        """Saves the Evaluation Agent's report. Only a session where the user spoke gets one, so
+        it is completed, even when the page ended it before the last line was saved."""
+        training_session = await session.get(TrainingSession, training_session_id)
+        if training_session is None:
+            return
+        training_session.status = SessionStatus.COMPLETED
+        training_session.report = report
+        await session.commit()

@@ -55,9 +55,9 @@ def configured_models():
     ]
 
 
-def single_call_model():
-    """For single calls outside the agent loop: titles and summaries. Groq first keeps them off
-    OpenRouter's request limit."""
+def single_call_model(schema=None):
+    """For single calls outside the agent loop: titles, summaries, voices and reports. Groq first
+    keeps them off OpenRouter's request limit. With a schema, each model answers in its shape."""
     models = [
         _model(provider)
         for provider, key in (
@@ -67,6 +67,8 @@ def single_call_model():
         )
         if key
     ]
+    if schema is not None:
+        models = [model.with_structured_output(schema) for model in models]
     if not models:
         raise RuntimeError("No chat model configured")
     return models[0].with_fallbacks(models[1:]) if len(models) > 1 else models[0]

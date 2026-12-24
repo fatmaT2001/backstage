@@ -1,20 +1,42 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { PhoneOff } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { LiveKitRoom, RoomAudioRenderer, useLocalParticipant, useVoiceAssistant } from "@livekit/components-react";
+import { Room } from "livekit-client";
+import { Mic, MicOff, PhoneOff } from "lucide-react";
 import type { Agent, TrainingSession } from "@/lib/api";
 import { clock } from "@/lib/time";
 import { AgentAvatar } from "./agent-avatar";
 import { Dialog } from "./dialog";
+import { micError, type VoiceConnection } from "./general-call";
+import { useToast } from "./toast";
 
-// A session runs at most ten minutes; the agent starts wrapping up with one minute left.
 const LIMIT_SECONDS = 10 * 60;
 const WRAP_UP_SECONDS = LIMIT_SECONDS - 60;
 
-/** The full-screen call for a session. Only preview mode opens it: no microphone connects until the Role-playing Agent exists. */
-export function PracticeCall({ agent, session, ending, onEnd }: { agent: Agent; session: TrainingSession; ending: boolean; onEnd: () => void }) {
+/**
+ * The full-screen call for a session. With `voice` it joins the session's room, where the
+ * Role-playing Agent plays the partner; without it, in preview mode, no microphone connects.
+ * `onEnd` runs once, however the call ends: the user hangs up, the partner ends the scene, or
+ * time runs out.
+ */
+export function PracticeCall({ agent, session, voice, ending, onEnd }: { agent: Agent; session: TrainingSession; voice: VoiceConnection | null; ending: boolean; onEnd: () => void }) {
+  const [room] = useState(() => new Room());
   const [elapsed, setElapsed] = useState(0);
+  const ended = useRef(false);
+  const notify = useToast();
   const startedAt = new Date(session.started_at).getTime();
+
+  function finish() {
+    if (ended.current) return;
+    ended.current = true;
+    onEnd();
+  }
+
+  function hangUp() {
+    if (voice && room.state !== "disconnected") room.disconnect();
+    else finish();
+  }
 
   useEffect(() => {
     const timer = setInterval(() => setElapsed(Math.floor((Date.now() - startedAt) / 1000)), 500);
@@ -22,19 +44,49 @@ export function PracticeCall({ agent, session, ending, onEnd }: { agent: Agent; 
   }, [startedAt]);
 
   useEffect(() => {
-    if (elapsed >= LIMIT_SECONDS && !ending) onEnd();
-  }, [elapsed, ending, onEnd]);
+    if (elapsed >= LIMIT_SECONDS && !ending) hangUp();
+  }, [elapsed, ending]);
 
-  return <Dialog label={`Practice session with ${agent.name}`} className="call" onClose={onEnd}>
-    <div className="call-stage">
-      <p className="call-badge">Preview · microphone off</p>
-      <AgentAvatar name={agent.name} size={128} />
-      <h2 dir="auto">{agent.name}</h2>
-      <p className="call-role" dir="auto">{agent.role}</p>
-      <p className="call-breath">Take a breath. It’s just practice.</p>
-      <p className="call-timer"><span>{clock(Math.min(elapsed, LIMIT_SECONDS))}</span> / {clock(LIMIT_SECONDS)}</p>
-      <p className="call-wrap-up" role="status">{elapsed >= WRAP_UP_SECONDS ? "One minute left." : ""}</p>
-      <button type="button" className="button-danger call-end" onClick={onEnd} aria-busy={ending}><PhoneOff size={17} /> End session</button>
-    </div>
+  return <Dialog label={`Practice session with ${agent.name}`} className="call" onClose={hangUp}>
+    <LiveKitRoom room={room} serverUrl={voice?.url} token={voice?.token} connect={voice !== null} audio
+      onDisconnected={finish}
+      onError={(error) => { notify(error.name === "NotAllowedError" ? micError : "Couldn’t connect to the call. Please try again."); hangUp(); }}
+      style={{ display: "contents" }}>
+      <div className="call-stage">
+        {voice ? <CallState name={agent.name} /> : <p className="call-badge">Preview · microphone off</p>}
+        <AgentAvatar name={agent.name} size={128} />
+        <h2 dir="auto">{agent.name}</h2>
+        <p className="call-role" dir="auto">{agent.role}</p>
+        <p className="call-breath">Take a breath. It’s just practice.</p>
+        <p className="call-timer"><span>{clock(Math.min(elapsed, LIMIT_SECONDS))}</span> / {clock(LIMIT_SECONDS)}</p>
+        <p className="call-wrap-up" role="status">{elapsed >= WRAP_UP_SECONDS ? "One minute left." : ""}</p>
+        <div className="call-controls">
+          {voice && <MuteButton />}
+          <button type="button" className="button-danger call-end" onClick={hangUp} aria-busy={ending}><PhoneOff size={17} /> End session</button>
+        </div>
+      </div>
+      <RoomAudioRenderer />
+    </LiveKitRoom>
   </Dialog>;
+}
+
+function CallState({ name }: { name: string }) {
+  const { state } = useVoiceAssistant();
+  const label = state === "speaking" ? `${name} is speaking` : state === "thinking" ? `${name} is thinking` : state === "listening" ? "Your turn" : "Connecting…";
+  return <p className="call-badge call-badge-live" role="status">{label}<span className="live-indicator" /></p>;
+}
+
+function MuteButton() {
+  const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
+  const notify = useToast();
+
+  async function toggleMicrophone() {
+    try {
+      await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
+    } catch {
+      notify(micError);
+    }
+  }
+
+  return <button type="button" className="voice-control call-mute" onClick={toggleMicrophone} aria-label={isMicrophoneEnabled ? "Mute" : "Unmute"}>{isMicrophoneEnabled ? <Mic size={17} /> : <MicOff size={17} />}</button>;
 }

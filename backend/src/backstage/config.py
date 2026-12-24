@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     tts_model: str = "cartesia/sonic-3"
     tts_voice: str = "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc"
     tts_arabic_language: str = "ar"
+    role_play_model: str = "google/gemini-3.8-live"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

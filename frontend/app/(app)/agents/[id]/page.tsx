@@ -6,11 +6,12 @@ import { useParams, useRouter } from "next/navigation";
 import { ChevronRight, Mic, Trash2 } from "lucide-react";
 import { api, ApiError, describeError, type Agent, type List, type TrainingSession } from "@/lib/api";
 import { demoMode } from "@/lib/demo";
-import { SESSIONS_PER_AGENT, sessionScore } from "@/lib/sessions";
+import { reportPending, SESSIONS_PER_AGENT, sessionScore } from "@/lib/sessions";
 import { dayLabel, durationLabel } from "@/lib/time";
 import { AgentAvatar } from "../../../agent-avatar";
 import { Topbar } from "../../../app-shell";
 import { ConfirmDialog } from "../../../dialog";
+import type { VoiceConnection } from "../../../general-call";
 import { PracticeCall } from "../../../practice-call";
 import { SessionDots } from "../../../session-dots";
 import { Skeleton } from "../../../skeleton";
@@ -28,6 +29,7 @@ export default function AgentDetails() {
   const [busy, setBusy] = useState<"start" | "end" | "delete" | null>(null);
   // The session whose call is on screen.
   const [call, setCall] = useState<TrainingSession | null>(null);
+  const [voice, setVoice] = useState<VoiceConnection | null>(null);
 
   async function load() {
     setFailed(null);
@@ -44,10 +46,23 @@ export default function AgentDetails() {
     load();
   }, [id]);
 
+  const waitingForReport = sessions?.some(reportPending) ?? false;
+  useEffect(() => {
+    if (!waitingForReport) return;
+    const timer = setInterval(load, 4000);
+    return () => clearInterval(timer);
+  }, [waitingForReport, id]);
+
   async function startSession() {
+    if (!demoMode && !navigator.mediaDevices?.getUserMedia) {
+      notify("Microphone access requires HTTPS or localhost.");
+      return;
+    }
     setBusy("start");
     try {
-      setCall(await api<TrainingSession>(`/api/agents/${id}/sessions`, { method: "POST" }));
+      const started = await api<TrainingSession & { voice?: VoiceConnection }>(`/api/agents/${id}/sessions`, { method: "POST" });
+      setVoice(started.voice ?? null);
+      setCall(started);
     } catch (error) {
       notify(describeError(error, "Couldn’t start the session."));
       await load();
@@ -61,13 +76,14 @@ export default function AgentDetails() {
     setBusy("end");
     try {
       await api(`/api/sessions/${call.id}/end`, { method: "POST" });
-      setCall(null);
-      await load();
     } catch (error) {
       notify(describeError(error, "Couldn’t end the session."));
     } finally {
+      setCall(null);
+      setVoice(null);
       setBusy(null);
     }
+    await load();
   }
 
   async function deleteAgent() {
@@ -82,8 +98,7 @@ export default function AgentDetails() {
   }
 
   const limitReached = sessions !== null && sessions.length >= SESSIONS_PER_AGENT;
-  // Nothing answers a live call until the Role-playing Agent exists, so only the preview can start one.
-  const canStart = demoMode && !limitReached;
+  const canStart = !limitReached;
 
   return <>
     <Topbar><nav className="breadcrumb" aria-label="Breadcrumb"><Link href="/agents">My Agents</Link><ChevronRight size={14} aria-hidden="true" />{agent ? <span dir="auto" aria-current="page">{agent.name}</span> : failed ? null : <Skeleton className="skeleton-title" />}</nav></Topbar>
@@ -113,7 +128,7 @@ export default function AgentDetails() {
               <button className="button-primary" onClick={startSession} disabled={!canStart} aria-busy={busy === "start"}><Mic size={16} /> Start New Session</button>
               <button className="button-danger-quiet" onClick={() => setConfirmDelete(true)}><Trash2 size={15} /> Delete Agent</button>
             </div>
-            <p className="start-note">{limitReached ? "✦ Challenge complete. You’ve used all five sessions with this agent." : demoMode ? "Preview: no microphone. The session saves without a report." : "Live sessions open when the voice agent is ready."}</p>
+            <p className="start-note">{limitReached ? "✦ Challenge complete. You’ve used all five sessions with this agent." : demoMode ? "Preview: no microphone. The session saves without a report." : "A voice call of up to ten minutes. Your report comes right after it."}</p>
           </section>
 
           <section className="agent-sessions">
@@ -129,7 +144,7 @@ export default function AgentDetails() {
         </div>
 
         {confirmDelete && <ConfirmDialog title={`Delete ${agent.name}?`} body={`All sessions, reports and transcripts with ${agent.name} will be deleted too. This can’t be undone.`} confirmLabel="Delete Agent" busy={busy === "delete"} onConfirm={deleteAgent} onCancel={() => setConfirmDelete(false)} />}
-        {call && <PracticeCall agent={agent} session={call} ending={busy === "end"} onEnd={endSession} />}
+        {call && <PracticeCall agent={agent} session={call} voice={voice} ending={busy === "end"} onEnd={endSession} />}
       </>}
     </div></div>
   </>;

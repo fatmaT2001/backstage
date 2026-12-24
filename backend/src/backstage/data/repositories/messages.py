@@ -54,13 +54,15 @@ class MessageRepository:
         modality: MessageModality,
         content: str,
         steps: list[dict] | None = None,
+        *,
+        conversation_type: ConversationType = ConversationType.GENERAL,
     ) -> Message | None:
-        """Saves a message in the user's general conversation. None when it is not theirs."""
+        """Saves a message in the user's conversation of that type. None when it is not theirs."""
         conversation = await session.scalar(
             select(Conversation).where(
                 Conversation.id == conversation_id,
                 Conversation.user_id == user_id,
-                Conversation.type == ConversationType.GENERAL,
+                Conversation.type == conversation_type,
             )
         )
         if conversation is None:
