@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
 from backstage import main
+from backstage.api import common
 from backstage.errors import ApiError
 
 SIGNING_KEY = ec.generate_private_key(ec.SECP256R1())
@@ -17,7 +18,7 @@ SIGNING_KEY = ec.generate_private_key(ec.SECP256R1())
 @pytest.fixture(autouse=True)
 def supabase_public_key(monkeypatch):
     monkeypatch.setattr(
-        main.supabase_keys,
+        common.supabase_keys,
         "get_signing_key_from_jwt",
         lambda token: SimpleNamespace(key=SIGNING_KEY.public_key()),
     )
@@ -36,7 +37,7 @@ def token(**changes) -> str:
 
 def test_a_valid_token_gives_its_user():
     user_id = uuid4()
-    result = asyncio.run(main.get_current_user(f"Bearer {token(sub=str(user_id))}"))
+    result = asyncio.run(common.get_current_user(f"Bearer {token(sub=str(user_id))}"))
     assert result == user_id
 
 
@@ -51,7 +52,7 @@ def test_a_valid_token_gives_its_user():
 )
 def test_expired_or_foreign_tokens_are_refused(changes):
     with pytest.raises(ApiError) as refused:
-        asyncio.run(main.get_current_user(f"Bearer {token(**changes)}"))
+        asyncio.run(common.get_current_user(f"Bearer {token(**changes)}"))
     assert refused.value.status_code == 401
 
 
