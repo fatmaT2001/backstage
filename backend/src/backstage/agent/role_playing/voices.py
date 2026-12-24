@@ -1,28 +1,27 @@
-"""Gemini Live voices for partners. A partner sounds the same in every session."""
+"""Gemini Live voices for partners. Each look has its own voice, the way it has its own face."""
 
-import logging
+from backstage.data.models import Avatar, TrainingAgent
 
-from backstage.data.models import TrainingAgent
-from backstage.llms import single_call_model
+VOICES = {
+    Avatar.MONA: "Kore",
+    Avatar.LAYLA: "Sulafat",
+    Avatar.NOUR: "Leda",
+    Avatar.HUDA: "Gacrux",
+    Avatar.TAREK: "Orus",
+    Avatar.YOUSEF: "Puck",
+    Avatar.OMAR: "Algenib",
+    Avatar.ADAM: "Achird",
+}
 
-logger = logging.getLogger(__name__)
 
-WOMEN = ("Kore", "Aoede", "Sulafat", "Gacrux", "Leda", "Vindemiatrix")
-MEN = ("Charon", "Orus", "Algenib", "Achird", "Puck", "Sadaltager")
+def look_of(agent: TrainingAgent) -> Avatar:
+    """The partner's look. A partner made before looks existed gets the one the app shows for its
+    name: the same sum and order as AgentAvatar in the frontend, so keep the two in step."""
+    if agent.avatar:
+        return Avatar(agent.avatar)
+    looks = list(Avatar)
+    return looks[sum(ord(character) for character in agent.name) % len(looks)]
 
 
-async def pick_voice(agent: TrainingAgent) -> str:
-    """A woman's or a man's voice, judged from the partner's name, role and persona. The
-    partner's id picks which one, so it stays the same. A man's voice when no model answers."""
-    try:
-        response = await single_call_model().ainvoke(
-            "Is this character a man or a woman? Judge from the name, role and persona. "
-            "Reply with one word: man or woman.\n\n"
-            f"Name: {agent.name}\nRole: {agent.role}\nPersona: {agent.persona}"
-        )
-        answer = response.text.strip().lower()
-    except Exception:
-        logger.exception("[voice] could not pick a voice")
-        answer = ""
-    voices = WOMEN if "woman" in answer else MEN
-    return voices[agent.id.int % len(voices)]
+def pick_voice(agent: TrainingAgent) -> str:
+    return VOICES[look_of(agent)]

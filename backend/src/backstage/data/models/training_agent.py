@@ -16,6 +16,19 @@ class Difficulty(StrEnum):
     HARD = "hard"
 
 
+class Avatar(StrEnum):
+    """The partner's look, one of the avatar kit's ready-made people."""
+
+    MONA = "mona"
+    LAYLA = "layla"
+    NOUR = "nour"
+    HUDA = "huda"
+    TAREK = "tarek"
+    YOUSEF = "yousef"
+    OMAR = "omar"
+    ADAM = "adam"
+
+
 class TrainingAgent(Base):
     """A role-play partner. Only the General Assistant creates one; deleting it frees its slot."""
 
@@ -39,6 +52,8 @@ class TrainingAgent(Base):
     # Up to five, each {"title": "..."}.
     training_objectives: Mapped[list[dict]] = mapped_column(JSONB, nullable=False)
     language: Mapped[str] = mapped_column(Text, nullable=False)
+    # Null for partners made before looks existed; the app picks one from the name.
+    avatar: Mapped[Avatar | None] = mapped_column(text_choice(Avatar))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

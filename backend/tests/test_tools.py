@@ -18,6 +18,7 @@ CREATE = dict(
     scenario="Hiring",
     persona="Curious",
     difficulty="hard",
+    avatar="omar",
     language="English",
     training_objectives=[{"title": "Explain a trade off"}],
 )
@@ -57,7 +58,7 @@ async def test_checks_context_and_ownership(db):
 async def test_create_only_proposes_and_checks_the_limit(db):
     db.scalar.side_effect = [CID, 4]
     result = await tools.manage_agents.ainvoke(CREATE, config=CONFIG)
-    assert result == {"plan": {field: CREATE[field] for field in tools.PLAN_FIELDS}}
+    assert result == {"plan": {field: CREATE[field] for field in (*tools.PLAN_FIELDS, "avatar")}}
     assert UID in db.scalar.call_args.args[0].compile().params.values()
     assert db.scalar.await_count == 2
     db.scalar.reset_mock()
@@ -68,7 +69,7 @@ async def test_create_only_proposes_and_checks_the_limit(db):
 
 @pytest.mark.asyncio
 async def test_saving_a_plan_recovers_from_conflict_and_never_exceeds_limit(db):
-    plan = {field: CREATE[field] for field in tools.PLAN_FIELDS}
+    plan = {field: CREATE[field] for field in (*tools.PLAN_FIELDS, "avatar")}
     db.scalar.side_effect = [None, AID]
     assert await tools.save_agent(UID, plan) == {"created": str(AID), **plan}
     statement = db.scalar.call_args.args[0]

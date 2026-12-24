@@ -35,6 +35,12 @@ PLAN_FIELDS = (
     "training_objectives",
 )
 LIMIT_REACHED = "Agent limit reached. The user can choose a partner to delete first."
+AVATAR = (
+    "The partner's look. Pick the one that fits their name, gender and age: mona (woman, bun and "
+    "glasses), layla (woman in a headscarf), nour (young woman, long hair), huda (older woman, "
+    "grey hair), tarek (man, beard, blazer), yousef (young man, curly hair), omar (older man, grey "
+    "hair), adam (man in his 30s, stubble)."
+)
 
 
 class Objective(BaseModel):
@@ -111,10 +117,13 @@ async def manage_agents(
     difficulty: Literal["easy", "medium", "hard"] | None = None,
     language: str = "",
     training_objectives: list[Objective] | None = None,
+    avatar: Annotated[
+        Literal["mona", "layla", "nour", "huda", "tarek", "yousef", "omar", "adam"] | None, AVATAR
+    ] = None,
 ) -> dict:
     """Propose a new partner, or ask to delete one.
 
-    create: once you know enough, send all seven fields and one to five training objectives. It
+    create: once you know enough, send all eight fields and one to five training objectives. It
     saves nothing: the app shows the partner as a card with a Create button and saves it when the
     user agrees. Write one short line inviting changes. For a change, call it again with the whole
     new version. Saved partners cannot be edited, so offer a new one. A user can have five
@@ -156,11 +165,13 @@ async def manage_agents(
     if (
         agent_id
         or not difficulty
+        or not avatar
         or not all(details.values())
         or any(len(v) > 2000 for v in details.values())
     ):
         return {
-            "error": "Supply name, role, persona, scenario, language and difficulty without an ID."
+            "error": "Supply name, role, persona, scenario, language, difficulty and avatar "
+            "without an ID."
         }
     objectives = [item.model_dump() for item in training_objectives or []]
     if not 1 <= len(objectives) <= 5 or len({o["title"].casefold() for o in objectives}) != len(
@@ -173,13 +184,21 @@ async def manage_agents(
         )
     if saved >= 5:
         return {"error": LIMIT_REACHED}
-    return {"plan": {**details, "difficulty": difficulty, "training_objectives": objectives}}
+    return {
+        "plan": {
+            **details,
+            "difficulty": difficulty,
+            "avatar": avatar,
+            "training_objectives": objectives,
+        }
+    }
 
 
 async def save_agent(user_id: UUID, plan: dict) -> dict:
     """Saves a partner the user agreed to, in their first free slot. Called by the app, never by
     the model."""
     values = {field: plan[field] for field in PLAN_FIELDS}
+    values["avatar"] = plan.get("avatar")
     try:
         async with SessionFactory.begin() as db:
             # Each successful insert reserves the slot atomically, even across simultaneous turns.

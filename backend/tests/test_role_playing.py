@@ -18,7 +18,7 @@ from backstage.voice import VoiceJob
 OBJECTIVES = [{"title": "State the request early"}, {"title": "Repeat it when brushed off"}]
 
 
-def make_partner(**fields):
+def make_partner(avatar=None, **fields):
     return SimpleNamespace(
         id=uuid4(),
         name="Salma",
@@ -28,6 +28,7 @@ def make_partner(**fields):
         difficulty="medium",
         training_objectives=OBJECTIVES,
         language="English",
+        avatar=avatar,
         **fields,
     )
 
@@ -70,18 +71,14 @@ def test_prompt_gives_the_partner_and_the_objectives():
     assert prompt.DIFFICULTY["medium"] in built
 
 
-@pytest.mark.asyncio
-async def test_a_partner_keeps_one_voice_of_the_right_kind(monkeypatch):
-    partner = make_partner()
-    model = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(text="Woman.")))
-    monkeypatch.setattr(voices, "single_call_model", lambda: model)
+def test_a_partner_has_the_voice_of_its_look():
+    assert voices.pick_voice(make_partner(avatar="nour")) == "Leda"
+    assert voices.pick_voice(make_partner(avatar="omar")) == "Algenib"
 
-    first = await voices.pick_voice(partner)
 
-    assert first in voices.WOMEN
-    assert await voices.pick_voice(partner) == first
-    model.ainvoke.side_effect = RuntimeError("429")
-    assert await voices.pick_voice(partner) in voices.MEN
+def test_an_older_partner_gets_the_look_the_app_shows_for_its_name():
+    # The app sums the character codes of "Salma" (494) and picks looks[494 % 8].
+    assert voices.look_of(make_partner()) == voices.Avatar.OMAR
 
 
 def test_closing_checks_the_sessions_own_transcript():
@@ -117,7 +114,7 @@ def call(monkeypatch):
     monkeypatch.setattr(assistant, "SessionFactory", factory)
     monkeypatch.setattr(assistant, "AgentSession", FakeSession)
     monkeypatch.setattr(assistant, "inference", SimpleNamespace(RealtimeModel=dict))
-    monkeypatch.setattr(assistant, "pick_voice", AsyncMock(return_value="Kore"))
+    monkeypatch.setattr(assistant, "pick_voice", MagicMock(return_value="Kore"))
     monkeypatch.setattr(assistant, "write_report", AsyncMock(return_value={"summary": "Done"}))
     training_session = SimpleNamespace(
         id=uuid4(), agent_id=uuid4(), status=SessionStatus.ACTIVE, started_at=datetime.now(UTC)

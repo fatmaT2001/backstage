@@ -30,13 +30,18 @@ def _complete(partner: object) -> bool:
     return isinstance(partner, dict) and all(partner.get(field) for field in FIELDS)
 
 
+def _partner(source: dict) -> dict:
+    """The card's fields. Plans written before looks existed have no avatar."""
+    return {**{field: source[field] for field in FIELDS}, "avatar": source.get("avatar")}
+
+
 def proposed_agent(steps: list[dict] | None) -> dict | None:
     """The plan a reply proposed and the user has not agreed to yet."""
     for answer in _answers(steps):
         if answer.get("created"):
             return None
         if _complete(answer.get("plan")):
-            return {field: answer["plan"][field] for field in FIELDS}
+            return _partner(answer["plan"])
     return None
 
 
@@ -47,12 +52,12 @@ def agent_card(steps: list[dict] | None) -> dict | None:
             return {
                 "status": "created",
                 "agent_id": answer["created"],
-                **{field: answer[field] for field in FIELDS},
+                **_partner(answer),
             }
         if _complete(answer.get("plan")):
             return {
                 "status": "plan",
                 "agent_id": None,
-                **{field: answer["plan"][field] for field in FIELDS},
+                **_partner(answer["plan"]),
             }
     return None

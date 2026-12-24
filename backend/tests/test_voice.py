@@ -130,6 +130,7 @@ PLAN = {
     "persona": "Calm and brief.",
     "scenario": "You ask Tarek for a raise.",
     "difficulty": "medium",
+    "avatar": "tarek",
     "language": "English",
     "training_objectives": [{"title": "Say your number early"}],
 }

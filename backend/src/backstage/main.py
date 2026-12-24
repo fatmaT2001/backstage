@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from backstage.agent.general.card import agent_card, proposed_agent
 from backstage.config import settings
 from backstage.data.models import (
+    Avatar,
     ConversationType,
     Difficulty,
     MessageModality,
@@ -188,6 +189,7 @@ class AgentCard(ResponseModel):
     persona: str
     scenario: str
     difficulty: Difficulty
+    avatar: Avatar | None = None
     language: str
     training_objectives: list[TrainingObjective]
 
@@ -220,6 +222,7 @@ class AgentResponse(ResponseModel):
     persona: str
     scenario: str
     difficulty: Difficulty
+    avatar: Avatar | None
     training_objectives: list[TrainingObjective]
     language: str
     created_at: datetime

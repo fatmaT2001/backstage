@@ -98,7 +98,7 @@ async def build_session(
     session = AgentSession(
         llm=inference.RealtimeModel(
             model=settings.role_play_model,
-            voice=await pick_voice(partner),
+            voice=pick_voice(partner),
             api_key=settings.livekit_api_key,
             api_secret=settings.livekit_api_secret,
         ),

@@ -139,6 +139,7 @@ def test_a_reply_shows_the_card_of_the_partner_it_proposed():
         "persona": "Calm and brief.",
         "scenario": "You ask Tarek for a raise.",
         "difficulty": "medium",
+        "avatar": "tarek",
         "language": "English",
         "training_objectives": [{"title": "Say your number early"}],
     }
