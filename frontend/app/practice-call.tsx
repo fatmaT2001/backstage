@@ -23,6 +23,7 @@ const WRAP_UP_SECONDS = LIMIT_SECONDS - 60;
 export function PracticeCall({ agent, session, voice, ending, onEnd }: { agent: Agent; session: TrainingSession; voice: VoiceConnection | null; ending: boolean; onEnd: () => void }) {
   const [room] = useState(() => new Room());
   const [elapsed, setElapsed] = useState(0);
+  const [left, setLeft] = useState(false);
   const ended = useRef(false);
   const notify = useToast();
   const startedAt = new Date(session.started_at).getTime();
@@ -30,6 +31,7 @@ export function PracticeCall({ agent, session, voice, ending, onEnd }: { agent: 
   function finish() {
     if (ended.current) return;
     ended.current = true;
+    setLeft(true);
     onEnd();
   }
 
@@ -48,7 +50,7 @@ export function PracticeCall({ agent, session, voice, ending, onEnd }: { agent: 
   }, [elapsed, ending]);
 
   return <Dialog label={`Practice session with ${agent.name}`} className="call" onClose={hangUp}>
-    <LiveKitRoom room={room} serverUrl={voice?.url} token={voice?.token} connect={voice !== null} audio
+    <LiveKitRoom room={room} serverUrl={voice?.url} token={voice?.token} connect={voice !== null && !left} audio
       onDisconnected={finish}
       onError={(error) => { notify(error.name === "NotAllowedError" ? micError : "Couldn’t connect to the call. Please try again."); hangUp(); }}
       style={{ display: "contents" }}>
