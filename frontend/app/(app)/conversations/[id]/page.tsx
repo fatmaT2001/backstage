@@ -16,6 +16,7 @@ import { Transcript } from "../../../transcript";
 import { useToast } from "../../../toast";
 
 const changingTools = new Set(["manage_agents", "update_memory"]);
+const createPlan = "Create it";
 
 export default function GeneralConversation() {
   const { id } = useParams<{ id: string }>();
@@ -196,8 +197,8 @@ function Thread({ id }: { id: string }) {
           : messages === null ? <div role="status" aria-label="Loading conversation"><Skeleton className="skeleton-user" /><Skeleton className="skeleton-assistant" /><Skeleton className="skeleton-user" /></div>
           : <>
             {messages.length === 0 && !voice && !status && <p className="empty-note">No messages yet.</p>}
-            <Transcript messages={messages} status={status} speaker="Backstage" avatar={<BackstageAvatar size={30} />} />
-            {voice && <LiveTranscript typed={typedInCall} keep={callLines} />}
+            <Transcript messages={messages} status={status} speaker="Backstage" avatar={<BackstageAvatar size={30} />} onCreate={sending || syncing ? undefined : () => void sendMessage(createPlan)} />
+            {voice && <LiveTranscript typed={typedInCall} keep={callLines} onCreate={() => void sendMessage(createPlan)} />}
             {status && !replying && <article className="message message-assistant status-message"><div className="message-avatar"><BackstageAvatar size={30} /></div><div className="message-body"><div className="message-author">Backstage</div><p className="status-line" role="status">{status}</p></div></article>}
           </>}
       </div>

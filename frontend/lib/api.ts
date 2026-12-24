@@ -4,7 +4,8 @@ import { demoFetch, demoMode } from "@/lib/demo";
 // The shapes the API returns; see /api/docs.
 export type Profile = { id: string; name: string | null; email: string | null; long_term_memory: string; created_at: string; updated_at: string };
 export type Conversation = { id: string; type: "general" | "role_playing"; title: string; created_at: string; updated_at: string };
-export type Message = { id: string; conversation_id: string; role: "user" | "assistant" | "tool"; content: string; modality: "voice" | "text"; created_at: string; key?: string };
+export type AgentCard = { status: "plan" | "created"; agent_id: string | null; name: string; role: string; persona: string; scenario: string; difficulty: "easy" | "medium" | "hard"; language: string; training_objectives: { title: string }[] };
+export type Message = { id: string; conversation_id: string; role: "user" | "assistant" | "tool"; content: string; modality: "voice" | "text"; created_at: string; card?: AgentCard | null; key?: string };
 export type Agent = { id: string; name: string; role: string; persona: string; scenario: string; difficulty: "easy" | "medium" | "hard"; training_objectives: { title: string }[]; language: string; created_at: string; updated_at: string };
 // A null score means the session gave no chance to show that objective.
 export type Report = { summary: string; training_objectives: { title: string; score: number | null; feedback: string }[]; overall_score: number | null };

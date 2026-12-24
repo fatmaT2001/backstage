@@ -7,6 +7,7 @@ import { Menu, MessageCircle, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Plu
 import { api, describeError, type Conversation, type List, type Profile } from "@/lib/api";
 import { demoMode } from "@/lib/demo";
 import { createClient } from "@/lib/supabase/client";
+import { currentTheme, saveTheme, type Theme } from "@/lib/theme";
 import { signOut } from "./auth/actions";
 import { BackstageAvatar } from "./backstage-avatar";
 import { ConfirmDialog, Dialog } from "./dialog";
@@ -57,6 +58,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [theme, setTheme] = useState<Theme>("dark");
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [confirmClearMemory, setConfirmClearMemory] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -88,6 +90,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     load();
     setSidebarCollapsed(localStorage.getItem(SIDEBAR_KEY) === "collapsed");
+    setTheme(currentTheme());
     // Google's profile picture comes with the sign-in, not from the API.
     if (!demoMode) createClient().auth.getSession().then(({ data }) => {
       const metadata = data.session?.user.user_metadata ?? {};
@@ -161,6 +164,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     localStorage.setItem(SIDEBAR_KEY, collapsed ? "collapsed" : "shown");
   }
 
+  function switchTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    saveTheme(next);
+    setTheme(next);
+    setAccountMenuOpen(false);
+  }
+
   function openMemory() {
     setAccountMenuOpen(false);
     setMemoryOpen(true);
@@ -222,6 +232,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <button className="account-menu-trigger" type="button" aria-label="Account options" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}><MoreHorizontal size={19} /></button>
               {accountMenuOpen && <div className="account-menu" role="menu">
                 <button type="button" role="menuitem" onClick={openMemory} disabled={profile === null}>What Backstage remembers</button>
+                <button type="button" role="menuitem" onClick={switchTheme}>{theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}</button>
                 <form action={signOut}><SubmitButton role="menuitem">Sign out</SubmitButton></form>
               </div>}
             </div>

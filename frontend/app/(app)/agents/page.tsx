@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Plus } from "lucide-react";
 import { api, describeError, type Agent, type List, type TrainingSession } from "@/lib/api";
-import { personalBest } from "@/lib/sessions";
+import { personalBest, SESSIONS_PER_AGENT } from "@/lib/sessions";
 import { AgentAvatar } from "../../agent-avatar";
 import { Topbar } from "../../app-shell";
 import { BackstageAvatar } from "../../backstage-avatar";
@@ -44,8 +44,8 @@ export default function MyAgents() {
     <Topbar>My Agents</Topbar>
     <div className="page-scroll"><div className="agents">
       <div className="page-heading">
-        <h1>My <em>agents</em></h1>
-        <p>Practice partners your General Assistant made for you.{rows && rows.length > 0 && <> You have {rows.length}/{AGENTS_PER_USER}.</>}</p>
+        <h1>My agents</h1>
+        <p>Practice partners Backstage made for you{rows && rows.length > 0 && <> · {rows.length} of {AGENTS_PER_USER}</>}</p>
       </div>
 
       {failed && <p className="load-error" role="alert">Couldn’t load your agents. <button onClick={load}>Try again</button></p>}
@@ -60,13 +60,24 @@ export default function MyAgents() {
       {rows && rows.length > 0 && <ul className="agent-grid">{rows.map(({ agent, sessions }) => {
         const best = personalBest(sessions);
         return <li key={agent.id}><Link className="agent-card" href={`/agents/${agent.id}`}>
-          <div className="agent-card-top"><AgentAvatar name={agent.name} size={56} /><span className={`difficulty difficulty-${agent.difficulty}`}>{agent.difficulty}</span></div>
-          <h2 dir="auto">{agent.name} <span>· {agent.role}</span></h2>
+          <span className={`difficulty difficulty-${agent.difficulty}`}>{agent.difficulty}</span>
+          <div className="agent-card-face"><AgentAvatar name={agent.name} size={112} /></div>
+          <h2 dir="auto">{agent.name}</h2>
+          <p className="agent-card-role" dir="auto">{agent.role}</p>
           <p className="agent-card-scenario" dir="auto">{agent.scenario}</p>
-          <SessionDots used={sessions.length} />
-          <p className="agent-card-best">{best !== null ? <>✦ Personal best <strong>{best}/100</strong></> : sessions.length > 0 ? "✦ First steps" : "Ready for a first session"}</p>
+          <div className="agent-card-progress">
+            <SessionDots used={sessions.length}>{sessions.length}/{SESSIONS_PER_AGENT}</SessionDots>
+            {best !== null && <p className="agent-card-best">Best <strong>{best}</strong></p>}
+          </div>
         </Link></li>;
-      })}</ul>}
+      })}
+        {rows.length < AGENTS_PER_USER && <li><Link className="agent-slot" href="/">
+          <span className="agent-slot-plus" aria-hidden="true"><Plus size={24} /></span>
+          <h2>Room for {AGENTS_PER_USER - rows.length} more</h2>
+          <p>Tell Backstage who you want to practice with.</p>
+          <span className="button-quiet">Go to Backstage</span>
+        </Link></li>}
+      </ul>}
       {rows && rows.length >= AGENTS_PER_USER && <p className="empty-note">That’s five agents, the most at once. Delete one to make room for another.</p>}
     </div></div>
   </>;

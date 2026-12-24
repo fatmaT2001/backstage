@@ -105,16 +105,24 @@ export default function AgentDetails() {
     <div className="page-scroll"><div className="agent-details">
       {failed === "missing" && <p className="load-error" role="alert">This agent isn’t here anymore. <Link href="/agents">Back to My Agents</Link></p>}
       {failed === "error" && <p className="load-error" role="alert">Couldn’t load this agent. <button onClick={load}>Try again</button></p>}
-      {!failed && (agent === null || sessions === null) && <div role="status" aria-label="Loading agent"><Skeleton className="skeleton-heading" /><Skeleton className="skeleton-line" /><Skeleton className="skeleton-line skeleton-line-short" /><Skeleton className="skeleton-panel" /></div>}
+      {!failed && (agent === null || sessions === null) && <div role="status" aria-label="Loading agent"><Skeleton className="skeleton-hero" /><Skeleton className="skeleton-panel" /></div>}
 
       {!failed && agent && sessions && <>
-        <div className="agent-identity">
-          <AgentAvatar name={agent.name} size={72} />
-          <div>
+        <section className="agent-hero">
+          <div className="agent-hero-face"><AgentAvatar name={agent.name} size={128} /></div>
+          <div className="agent-hero-copy">
             <h1 dir="auto">{agent.name}</h1>
-            <p dir="auto">{agent.role} · <span className="capitalize">{agent.difficulty}</span> · {agent.language}</p>
+            <p className="agent-hero-role" dir="auto">{agent.role}</p>
+            <div className="agent-tags"><span>{agent.difficulty}</span><span dir="auto">{agent.language}</span></div>
           </div>
-        </div>
+          <div className="agent-hero-actions">
+            <div className="agent-hero-buttons">
+              <button className="button-primary agent-start" onClick={startSession} disabled={!canStart} aria-busy={busy === "start"}><Mic size={18} /> Start session</button>
+              <button className="round-button" onClick={() => setConfirmDelete(true)} aria-label="Delete agent" title="Delete agent"><Trash2 size={18} /></button>
+            </div>
+            <SessionDots used={sessions.length}>{limitReached ? "Challenge complete · all five sessions used" : `${sessions.length} of ${SESSIONS_PER_AGENT} sessions · ${demoMode ? "preview, no microphone" : "up to 10 min each"}`}</SessionDots>
+          </div>
+        </section>
 
         <div className="agent-columns">
           <section className="agent-brief">
@@ -124,22 +132,22 @@ export default function AgentDetails() {
             <p dir="auto">{agent.persona}</p>
             <h2 className="section-label">Training objectives</h2>
             <ol className="objectives">{agent.training_objectives.map((objective, index) => <li key={index} dir="auto">{objective.title}</li>)}</ol>
-            <div className="agent-actions">
-              <button className="button-primary" onClick={startSession} disabled={!canStart} aria-busy={busy === "start"}><Mic size={16} /> Start New Session</button>
-              <button className="button-danger-quiet" onClick={() => setConfirmDelete(true)}><Trash2 size={15} /> Delete Agent</button>
-            </div>
-            <p className="start-note">{limitReached ? "✦ Challenge complete. You’ve used all five sessions with this agent." : demoMode ? "Preview: no microphone. The session saves without a report." : "A voice call of up to ten minutes. Your report comes right after it."}</p>
           </section>
 
           <section className="agent-sessions">
-            <div className="sessions-heading"><h2>Sessions</h2><SessionDots used={sessions.length} /></div>
+            <div className="sessions-heading"><h2>Sessions</h2><span>{sessions.length} of {SESSIONS_PER_AGENT}</span></div>
             {sessions.length === 0 ? <p className="empty-note">Your sessions with {agent.name} will show up here.</p>
-              : <ul className="session-list">{sessions.map((session) => <li key={session.id}><Link className="session-row" href={`/sessions/${session.id}`}>
-                <span className="session-row-title" dir="auto">{session.title}</span>
-                <span className="session-row-when">{dayLabel(session.started_at)}{session.duration_seconds !== null && ` · ${durationLabel(session.duration_seconds)}`}</span>
-                <span className="session-row-score">{sessionScore(session)}</span>
-                <ChevronRight size={16} aria-hidden="true" />
-              </Link></li>)}</ul>}
+              : <ul className="session-list">{sessions.map((session) => {
+                const score = session.report?.overall_score ?? null;
+                return <li key={session.id}><Link className="session-row" href={`/sessions/${session.id}`}>
+                  <span className="session-row-copy">
+                    <span className="session-row-title" dir="auto">{session.title}</span>
+                    <span className="session-row-when">{dayLabel(session.started_at)}{session.duration_seconds !== null && ` · ${durationLabel(session.duration_seconds)}`}</span>
+                  </span>
+                  {score !== null ? <span className="session-row-score">{score}</span> : <span className="session-row-status">{sessionScore(session)}</span>}
+                  <ChevronRight size={16} aria-hidden="true" />
+                </Link></li>;
+              })}</ul>}
           </section>
         </div>
 

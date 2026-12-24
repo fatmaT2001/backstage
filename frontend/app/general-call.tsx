@@ -3,9 +3,11 @@
 import { useEffect, useState, type RefObject } from "react";
 import { useDataChannel, useLocalParticipant, useTranscriptions, useVoiceAssistant } from "@livekit/components-react";
 import { Mic, MicOff, PhoneOff } from "lucide-react";
+import type { AgentCard } from "@/lib/api";
 import { messageTime } from "@/lib/time";
 import { toolStatus } from "@/lib/tool-status";
 import { BackstageAvatar } from "./backstage-avatar";
+import { PartnerCard } from "./partner-card";
 import { useToast } from "./toast";
 
 export type VoiceConnection = { url: string; token: string };
@@ -44,10 +46,10 @@ export function VoiceControls({ onEnd }: { onEnd: () => void }) {
 
 /**
  * What has been said and typed in the current call, until the saved messages replace it, and
- * what Backstage is doing while it thinks. `keep` holds the latest lines, so they can stay on
- * screen after the call ends.
+ * what Backstage is doing while it thinks, and the latest partner card. `keep` holds the latest
+ * lines, so they can stay on screen after the call ends. `onCreate` saves the card's plan.
  */
-export function LiveTranscript({ typed, keep }: { typed: TypedLine[]; keep: RefObject<CallLine[]> }) {
+export function LiveTranscript({ typed, keep, onCreate }: { typed: TypedLine[]; keep: RefObject<CallLine[]>; onCreate: () => void }) {
   const lines: CallLine[] = [
     ...useTranscriptions().map((item) => ({ role: item.participantInfo.identity.startsWith("user-") ? "user" as const : "assistant" as const, text: item.text, at: item.streamInfo.timestamp })),
     ...typed.map((item) => ({ role: "user" as const, text: item.text, at: item.at })),
@@ -58,10 +60,13 @@ export function LiveTranscript({ typed, keep }: { typed: TypedLine[]; keep: RefO
   const { state } = useVoiceAssistant();
   const [tool, setTool] = useState("");
   useDataChannel("tool", (message) => setTool(new TextDecoder().decode(message.payload)));
+  const [card, setCard] = useState<AgentCard | null>(null);
+  useDataChannel("backstage.card", (message) => setCard(JSON.parse(new TextDecoder().decode(message.payload))));
   const status = state === "thinking" ? toolStatus[tool] ?? "Thinking…" : null;
   return <>{lines.map((line, index) => <article key={index} className={`message message-${line.role}`}>
     {line.role === "assistant" ? <><div className="message-avatar"><BackstageAvatar size={30} /></div><div className="message-body"><div className="message-author">Backstage <time>· {messageTime(new Date(line.at).toISOString())}</time></div><p className="message-text" dir="auto">{line.text}</p></div></> : <div className="user-message"><div className="user-bubble" dir="auto">{line.text}</div><time className="message-time">{messageTime(new Date(line.at).toISOString())}</time></div>}
   </article>)}
+    {card && <article className="message message-assistant"><div className="message-avatar"><BackstageAvatar size={30} /></div><div className="message-body"><PartnerCard card={card} onCreate={card.status === "plan" ? onCreate : undefined} /></div></article>}
     {status && <article className="message message-assistant status-message"><div className="message-avatar"><BackstageAvatar size={30} /></div><div className="message-body"><div className="message-author">Backstage</div><p className="status-line" role="status">{status}</p></div></article>}
   </>;
 }

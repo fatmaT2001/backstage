@@ -1,5 +1,4 @@
-import { AudioLines, Mic, Send } from "lucide-react";
-import { BackstageAvatar } from "./backstage-avatar";
+import { AudioLines, Send } from "lucide-react";
 import { useState } from "react";
 import { demoMode } from "@/lib/demo";
 import type { FirstTurn } from "./app-shell";
@@ -23,15 +22,7 @@ export function GeneralComposer({ draft, onDraftChange, submit, disabled, onEndC
     finally { setWaiting(false); }
   }
   return <div className="composer-area">
-    {onEndCall ? <VoiceControls onEnd={onEndCall} /> : <div className="voice-card">
-      <BackstageAvatar size={44} />
-      <div className="voice-card-copy">
-        <div className="voice-card-title">{waiting ? "One moment…" : "Say it out loud"}</div>
-        <p>Tell me who you want to practice with, in your own words.</p>
-      </div>
-      <button className="mic-button" disabled={locked} aria-label="Talk to Backstage" onClick={() => send({kind:"voice"})}><Mic size={19} /></button>
-      <div className="audio-mark" aria-hidden="true"><AudioLines size={19} /></div>
-    </div>}
+    {onEndCall && <VoiceControls onEnd={onEndCall} />}
     <form className="composer" onSubmit={event => {event.preventDefault(); send({kind:"text", content:draft.trim()});}}>
       <textarea dir="auto" rows={1} value={draft} onChange={(event) => onDraftChange(event.target.value)}
         onKeyDown={event => {
@@ -42,6 +33,7 @@ export function GeneralComposer({ draft, onDraftChange, submit, disabled, onEndC
         }} aria-label="Message" placeholder={onEndCall ? "Type a message during the call…" : "Describe a conversation you want to practice…"} />
       <div className="composer-actions">
         <span className="composer-hint">{demoMode ? "Chat and calls are off in preview" : onEndCall ? "Talk or type, whichever feels easier" : "Backstage builds your practice partner"}</span>
+        {!onEndCall && <button type="button" className="talk-button" disabled={locked} onClick={() => send({kind:"voice"})}><AudioLines size={16} /> {waiting ? "One moment…" : "Talk to Backstage"}</button>}
         <button className="send-button" disabled={locked || !draft.trim()} aria-label="Send"><Send size={15} /></button>
       </div>
     </form>
