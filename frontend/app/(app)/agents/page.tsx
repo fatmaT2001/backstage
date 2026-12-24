@@ -61,7 +61,7 @@ export default function MyAgents() {
         const best = personalBest(sessions);
         return <li key={agent.id}><Link className="agent-card" href={`/agents/${agent.id}`}>
           <span className={`difficulty difficulty-${agent.difficulty}`}>{agent.difficulty}</span>
-          <div className="agent-card-face"><AgentAvatar name={agent.name} size={112} /></div>
+          <div className="agent-card-face"><AgentAvatar name={agent.name} avatar={agent.avatar} size={112} /></div>
           <h2 dir="auto">{agent.name}</h2>
           <p className="agent-card-role" dir="auto">{agent.role}</p>
           <p className="agent-card-scenario" dir="auto">{agent.scenario}</p>

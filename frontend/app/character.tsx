@@ -78,7 +78,7 @@ const GAZE_X = 2.6;
 const GAZE_Y = 1.6;
 
 /** A portrait from the avatar kit: one shared face, with the parts `look` names. The eyes follow the cursor. */
-export function Character({ look, size }: { look: Look; size: number }) {
+export function Character({ look, size, className = "character" }: { look: Look; size: number; className?: string }) {
   const id = useId().replace(/\W/g, "");
   const ref = useRef<SVGSVGElement>(null);
   const [gaze, setGaze] = useState<Gaze>({ x: 0, y: 0 });
@@ -101,7 +101,7 @@ export function Character({ look, size }: { look: Look; size: number }) {
     return () => window.removeEventListener("mousemove", follow);
   }, []);
 
-  return <svg ref={ref} className="character" width={size} height={size} viewBox="0 0 200 200" aria-hidden="true">
+  return <svg ref={ref} className={className} width={size} height={size} viewBox="0 0 200 200" aria-hidden="true">
     <defs>
       <radialGradient id={`${id}-bg`} cx="50%" cy="38%" r="65%"><stop offset="0" style={{ stopColor: BACKGROUND.center }} /><stop offset="1" style={{ stopColor: BACKGROUND.edge }} /></radialGradient>
       <linearGradient id={`${id}-rim`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".38" /><stop offset=".45" stopColor="#fff" stopOpacity=".05" /><stop offset="1" stopColor="#fff" stopOpacity=".2" /></linearGradient>

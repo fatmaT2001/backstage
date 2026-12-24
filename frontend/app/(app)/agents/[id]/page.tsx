@@ -109,7 +109,7 @@ export default function AgentDetails() {
 
       {!failed && agent && sessions && <>
         <section className="agent-hero">
-          <div className="agent-hero-face"><AgentAvatar name={agent.name} size={128} /></div>
+          <div className="agent-hero-face"><AgentAvatar name={agent.name} avatar={agent.avatar} size={128} /></div>
           <div className="agent-hero-copy">
             <h1 dir="auto">{agent.name}</h1>
             <p className="agent-hero-role" dir="auto">{agent.role}</p>

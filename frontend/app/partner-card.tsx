@@ -8,7 +8,7 @@ import "./partner-card.css";
 export function PartnerCard({ card, onCreate }: { card: AgentCard; onCreate?: () => void }) {
   return <div className="partner-card">
     <div className="partner-card-head">
-      <AgentAvatar name={card.name} size={44} />
+      <AgentAvatar name={card.name} avatar={card.avatar} size={44} />
       <div><h3 dir="auto">{card.name}</h3><p className="partner-card-role" dir="auto">{card.role}</p></div>
     </div>
     <div className="partner-card-tags"><span className="capitalize">{card.difficulty}</span><span dir="auto">{card.language}</span></div>

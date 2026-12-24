@@ -60,7 +60,7 @@ export function PracticeCall({ agent, session, voice, ending, onEnd }: { agent: 
           <p className="call-pill call-timer"><span>{clock(Math.min(elapsed, LIMIT_SECONDS))}</span> / {clock(LIMIT_SECONDS)}</p>
         </div>
         <div className="call-center">
-          <div className="call-portrait"><AgentAvatar name={agent.name} size={300} /></div>
+          <div className="call-portrait"><AgentAvatar name={agent.name} avatar={agent.avatar} size={300} /></div>
           {voice ? <CallState name={agent.name} /> : <p className="call-status">Preview · microphone off</p>}
           <p className="call-breath">Take a breath. It’s just practice.</p>
           <p className="call-wrap-up" role="status">{elapsed >= WRAP_UP_SECONDS ? "One minute left." : ""}</p>

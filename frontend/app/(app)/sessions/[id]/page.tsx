@@ -113,7 +113,7 @@ export default function SessionDetails() {
           {tab === "transcript" && (transcriptFailed ? <p className="load-error" role="alert">Couldn’t load the transcript. <button onClick={() => loadTranscript(session.conversation_id)}>Try again</button></p>
             : messages === null ? <div role="status" aria-label="Loading transcript"><Skeleton className="skeleton-assistant" /><Skeleton className="skeleton-user" /></div>
             : messages.length === 0 ? <p className="empty-note">Nothing was said in this session.</p>
-            : <Transcript messages={messages} speaker={agent.name} avatar={<AgentAvatar name={agent.name} size={30} />} />)}
+            : <Transcript messages={messages} speaker={agent.name} avatar={<AgentAvatar name={agent.name} avatar={agent.avatar} size={30} />} />)}
         </section>
       </>}
     </div></div>
