@@ -1,0 +1,22 @@
+.agent-panel{width:340px;flex-shrink:0;overflow:auto;padding:26px 24px;border-left:1px solid rgba(var(--ink),.05)}
+.agent-panel-head{display:flex;align-items:center;gap:14px}
+.agent-panel-head h2{font-size:19px;font-weight:500;line-height:1.2;color:var(--text);margin:0}
+.agent-panel-role{font-size:13px;color:var(--muted);margin:4px 0 0;overflow-wrap:anywhere}
+.agent-panel-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}
+.agent-panel-tags span{border-radius:999px;font-size:11px;font-weight:600;padding:4px 11px;background:rgba(var(--ink),.07);border:1px solid rgba(var(--ink),.1);color:var(--soft)}
+.agent-panel .section-label{margin:22px 0 8px}
+.agent-panel-text{color:rgba(var(--ink),.62);font-size:13.5px;line-height:1.6;margin:0;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:start}
+.agent-panel ol{margin:0;padding-inline-start:18px;color:var(--soft);font-size:13.5px;line-height:1.55}
+.agent-panel li+li{margin-top:4px}
+.agent-panel-actions{display:flex;align-items:center;gap:10px;margin-top:26px}
+.agent-panel-actions .button-primary{flex:1;height:46px;gap:8px}
+.agent-panel-close{display:none}
+.card-line{display:inline-flex;align-items:center;gap:8px;margin:8px 0 2px;padding:4px 13px 4px 4px;border:0;border-radius:999px;background:rgba(var(--ink),.06);color:var(--soft);font-size:12.5px;font-weight:500}
+button.card-line{cursor:pointer}
+button.card-line:hover{background:rgba(var(--ink),.1);color:var(--text)}
+
+@media(max-width:760px){
+  .agent-panel{display:none}
+  .agent-panel.agent-panel-open{display:block;position:fixed;inset:auto 0 0;z-index:30;width:auto;max-height:85dvh;border-left:0;border-radius:24px 24px 0 0;background:var(--glass-solid);box-shadow:var(--shadow);backdrop-filter:blur(20px)}
+  .agent-panel-close{display:grid;position:absolute;top:16px;right:16px}
+}

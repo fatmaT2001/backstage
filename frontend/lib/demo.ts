@@ -201,7 +201,7 @@ function demoAnswer(data: DemoData, method: string, [resource, id, child]: strin
     const conversation = data.conversations.find((item) => item.id === id);
     if (!conversation) return notFound;
     if (child === "messages" && method === "GET") {
-      return answer(200, { items: data.messages.filter((message) => message.conversation_id === id && message.role !== "tool") });
+      return answer(200, { items: data.messages.filter((message) => message.conversation_id === id) });
     }
     if (conversation.type !== "general") return notFound;
     if (!child && method === "DELETE") {

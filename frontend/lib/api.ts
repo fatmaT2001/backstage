@@ -5,8 +5,9 @@ import { demoFetch, demoMode } from "@/lib/demo";
 export type Profile = { id: string; name: string | null; email: string | null; long_term_memory: string; created_at: string; updated_at: string };
 export type Conversation = { id: string; type: "general" | "role_playing"; title: string; created_at: string; updated_at: string };
 export type Avatar = "mona" | "layla" | "nour" | "huda" | "tarek" | "yousef" | "omar" | "adam";
-export type AgentCard = { status: "plan" | "created"; agent_id: string | null; name: string; role: string; persona: string; scenario: string; difficulty: "easy" | "medium" | "hard"; avatar: Avatar | null; language: string; training_objectives: { title: string }[] };
-export type Message = { id: string; conversation_id: string; role: "user" | "assistant" | "tool"; content: string; modality: "voice" | "text"; created_at: string; card?: AgentCard | null; key?: string };
+// A partner a tool created, updated or deleted, as its answer carried it.
+export type AgentCard = { status: "created" | "updated" | "deleted"; agent_id: string; name: string; role: string; persona: string; scenario: string; difficulty: "easy" | "medium" | "hard"; avatar: Avatar | null; language: string; training_objectives: { title: string }[] };
+export type Message = { id: string; conversation_id: string; role: "user" | "assistant"; content: string; modality: "voice" | "text"; created_at: string; cards?: AgentCard[]; key?: string };
 export type Agent = { id: string; name: string; role: string; persona: string; scenario: string; difficulty: "easy" | "medium" | "hard"; avatar: Avatar | null; training_objectives: { title: string }[]; language: string; created_at: string; updated_at: string };
 // A null score means the session gave no chance to show that objective.
 export type Report = { summary: string; training_objectives: { title: string; score: number | null; feedback: string }[]; overall_score: number | null };
@@ -75,7 +76,7 @@ export type Failure = "rate_limited" | "failed";
 export type StreamEvent =
   | { type: "text"; text: string }
   | { type: "tool_start"; name: string }
-  | { type: "tool_end"; name: string; ok: boolean }
+  | { type: "tool_end"; name: string; ok: boolean; card: AgentCard | null }
   | { type: "heartbeat" }
   | { type: "slow" }
   | { type: "error"; reason: Failure }

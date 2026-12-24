@@ -5,8 +5,9 @@ import { LiveKitRoom, RoomAudioRenderer } from "@livekit/components-react";
 import { Room } from "livekit-client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { api, ApiError, describeError, streamEvents, type Conversation, type List, type Message } from "@/lib/api";
+import { api, ApiError, describeError, streamEvents, type Agent, type AgentCard, type Conversation, type List, type Message } from "@/lib/api";
 import { toolStatus } from "@/lib/tool-status";
+import { AgentPanel } from "../../../agent-panel";
 import { Topbar, useShell, type FirstTurn } from "../../../app-shell";
 import { BackstageAvatar } from "../../../backstage-avatar";
 import { GeneralComposer } from "../../../general-composer";
@@ -15,8 +16,16 @@ import { Skeleton } from "../../../skeleton";
 import { Transcript } from "../../../transcript";
 import { useToast } from "../../../toast";
 
-const changingTools = new Set(["manage_agents", "update_memory"]);
-const createPlan = "Create it";
+const changingTools = new Set(["create_agent", "update_agent", "delete_agent", "update_memory"]);
+
+/** Keeps the newest message in view. A callback ref, because LiveKitRoom mounts its children one render late, after an effect would have looked. */
+function followNewest(list: HTMLDivElement | null) {
+  if (!list) return;
+  const view = list.parentElement!;
+  const observer = new ResizeObserver(() => view.scrollTo({ top: view.scrollHeight }));
+  observer.observe(list);
+  return () => observer.disconnect();
+}
 
 export default function GeneralConversation() {
   const { id } = useParams<{ id: string }>();
@@ -34,9 +43,11 @@ function Thread({ id }: { id: string }) {
   const [status, setStatus] = useState<string | null>(null);
   const [voice, setVoice] = useState<VoiceConnection | null>(null);
   const [typedInCall, setTypedInCall] = useState<TypedLine[]>([]);
+  // The partner in the panel, and whether a phone shows it.
+  const [panel, setPanel] = useState<AgentCard | null>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [room] = useState(() => new Room());
   const opening = useRef(0);
-  const messagesRef = useRef<HTMLDivElement>(null);
   const callLines = useRef<CallLine[]>([]);
 
   async function openConversation() {
@@ -46,6 +57,7 @@ function Thread({ id }: { id: string }) {
       const loaded = await api<List<Message>>(`/api/conversations/${id}/messages`);
       if (version !== opening.current) return;
       setMessages(loaded.items);
+      void showNewestPartner(loaded.items);
       const first = takeFirstTurn(id);
       if (first) void submit(first);
     } catch (error) {
@@ -61,14 +73,29 @@ function Thread({ id }: { id: string }) {
     };
   }, [id]);
 
-  useEffect(() => {
-    const list = messagesRef.current;
-    if (!list) return;
-    const view = list.parentElement!;
-    const observer = new ResizeObserver(() => view.scrollTo({ top: view.scrollHeight }));
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, []);
+  /** The conversation's newest partner as it is now: it may have changed or gone since. */
+  async function showNewestPartner(saved: Message[]) {
+    const newest = saved.flatMap((message) => message.cards ?? []).at(-1);
+    if (!newest || newest.status === "deleted") return;
+    setPanel(newest);
+    try {
+      const agent = await api<Agent>(`/api/agents/${newest.agent_id}`);
+      setPanel((current) => (current?.agent_id === newest.agent_id ? { ...current, ...agent } : current));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) setPanel((current) => (current?.agent_id === newest.agent_id ? null : current));
+    }
+  }
+
+  /** A card a tool just answered with. A deleted partner leaves the panel if it is there. */
+  function showCard(card: AgentCard) {
+    setPanel((current) => (card.status !== "deleted" ? card : current?.agent_id === card.agent_id ? null : current));
+  }
+
+  /** Opens the partner of a card's line, keeping the panel's newer copy when it shows the same one. */
+  function openCard(card: AgentCard) {
+    setPanel((current) => (current?.agent_id === card.agent_id ? current : card));
+    setPanelOpen(true);
+  }
 
   async function refreshTitle(messageCount: number) {
     const title = conversations?.find((item) => item.id === id)?.title ?? "New conversation";
@@ -111,11 +138,15 @@ function Thread({ id }: { id: string }) {
       const showStatus = (next: string | null) => {
         if (next !== shownStatus) setStatus((shownStatus = next));
       };
+      const cards: AgentCard[] = [];
+      const showReply = () => {
+        const reply: Message = { id: "reply", conversation_id: id, role: "assistant", content: answer.slice(0, shown), modality: "text", created_at: new Date().toISOString(), cards: [...cards], key: replyKey };
+        setMessages((items) => [...(items ?? []).filter((item) => item.id !== "reply"), reply]);
+      };
       typing = setInterval(() => {
         if (shown < answer.length) {
           shown = Math.min(answer.length, shown + Math.max(2, Math.ceil((answer.length - shown) / 25)));
-          const reply: Message = { id: "reply", conversation_id: id, role: "assistant", content: answer.slice(0, shown), modality: "text", created_at: new Date().toISOString(), key: replyKey };
-          setMessages((items) => [...(items ?? []).filter((item) => item.id !== "reply"), reply]);
+          showReply();
           showStatus(null);
         } else {
           showStatus(waitingOn);
@@ -129,6 +160,11 @@ function Thread({ id }: { id: string }) {
         } else if (event.type === "tool_start") waitingOn = toolStatus[event.name] ?? "Working on it…";
         else if (event.type === "tool_end") {
           waitingOn = "Thinking…";
+          if (event.card) {
+            cards.push(event.card);
+            showCard(event.card);
+            showReply();
+          }
           if (event.ok && changingTools.has(event.name)) refreshHistory();
         }
         else if (event.type === "slow" && waitingOn) waitingOn = "This is taking longer than usual…";
@@ -174,7 +210,7 @@ function Thread({ id }: { id: string }) {
   async function endCall() {
     const spoken = callLines.current;
     callLines.current = [];
-    setMessages((items) => [...(items ?? []), ...spoken.map((line, index) => ({ id: `call-${index}`, conversation_id: id, role: line.role, content: line.text, modality: "voice" as const, created_at: new Date(line.at).toISOString(), key: `call-${line.at}-${index}` }))]);
+    setMessages((items) => [...(items ?? []), ...spoken.map((line, index) => ({ id: `call-${index}`, conversation_id: id, role: line.role, content: line.text, modality: "voice" as const, created_at: new Date(line.at).toISOString(), cards: line.card ? [line.card] : [], key: `call-${line.at}-${index}` }))]);
     setVoice(null);
     refreshHistory();
     setSyncing(true);
@@ -190,22 +226,27 @@ function Thread({ id }: { id: string }) {
     onError={(error) => { if (!voice) return; notify(error.name === "NotAllowedError" ? micError : "Couldn’t connect to voice. Please try again."); endCall(); }}
     style={{ display: "contents" }}>
     <Topbar>{conversation ? <span dir="auto">{conversation.title}</span> : conversations === null ? <Skeleton className="skeleton-title" /> : "Conversation"}</Topbar>
-    <div className="conversation-view has-messages">
-      <div className="messages-wrap" ref={messagesRef}>
-        {failed === "missing" ? <p className="load-error" role="alert">This conversation isn’t here anymore. <Link href="/">Back to General</Link></p>
-          : failed === "error" ? <p className="load-error" role="alert">Couldn’t open this conversation. <button onClick={openConversation}>Try again</button></p>
-          : messages === null ? <div role="status" aria-label="Loading conversation"><Skeleton className="skeleton-user" /><Skeleton className="skeleton-assistant" /><Skeleton className="skeleton-user" /></div>
-          : <>
-            {messages.length === 0 && !voice && !status && <p className="empty-note">No messages yet.</p>}
-            <Transcript messages={messages} status={status} speaker="Backstage" avatar={<BackstageAvatar size={30} />} onCreate={sending || syncing ? undefined : () => void sendMessage(createPlan)} />
-            {voice && <LiveTranscript typed={typedInCall} keep={callLines} onCreate={() => void sendMessage(createPlan)} />}
-            {status && !replying && <article className="message message-assistant status-message"><div className="message-avatar"><BackstageAvatar size={30} /></div><div className="message-body"><div className="message-author">Backstage</div><p className="status-line" role="status">{status}</p></div></article>}
-          </>}
+    <div className="conversation-split">
+      <div className="conversation-column">
+        <div className="conversation-view has-messages">
+          <div className="messages-wrap" ref={followNewest}>
+            {failed === "missing" ? <p className="load-error" role="alert">This conversation isn’t here anymore. <Link href="/">Back to General</Link></p>
+              : failed === "error" ? <p className="load-error" role="alert">Couldn’t open this conversation. <button onClick={openConversation}>Try again</button></p>
+              : messages === null ? <div role="status" aria-label="Loading conversation"><Skeleton className="skeleton-user" /><Skeleton className="skeleton-assistant" /><Skeleton className="skeleton-user" /></div>
+              : <>
+                {messages.length === 0 && !voice && !status && <p className="empty-note">No messages yet.</p>}
+                <Transcript messages={messages} status={status} speaker="Backstage" avatar={<BackstageAvatar size={30} />} onOpenCard={openCard} />
+                {voice && <LiveTranscript typed={typedInCall} keep={callLines} onCard={showCard} onOpenCard={openCard} />}
+                {status && !replying && <article className="message message-assistant status-message"><div className="message-avatar"><BackstageAvatar size={30} /></div><div className="message-body"><div className="message-author">Backstage</div><p className="status-line" role="status">{status}</p></div></article>}
+              </>}
+          </div>
+        </div>
+        <GeneralComposer draft={draft} onDraftChange={setDraft} submit={submit}
+          disabled={!messages || sending || syncing}
+          onEndCall={voice ? () => room.disconnect() : undefined} />
       </div>
+      {panel && <AgentPanel card={panel} open={panelOpen} onClose={() => setPanelOpen(false)} onDeleted={() => { setPanel(null); setPanelOpen(false); }} />}
     </div>
-    <GeneralComposer draft={draft} onDraftChange={setDraft} submit={submit}
-      disabled={!messages || sending || syncing}
-      onEndCall={voice ? () => room.disconnect() : undefined} />
     <RoomAudioRenderer />
     {voice && <CallUpdates onChange={refreshHistory} />}
   </LiveKitRoom>;

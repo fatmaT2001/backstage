@@ -6,13 +6,13 @@ import { Mic, MicOff, PhoneOff } from "lucide-react";
 import type { AgentCard } from "@/lib/api";
 import { messageTime } from "@/lib/time";
 import { toolStatus } from "@/lib/tool-status";
+import { CardLine } from "./agent-panel";
 import { BackstageAvatar } from "./backstage-avatar";
-import { PartnerCard } from "./partner-card";
 import { useToast } from "./toast";
 
 export type VoiceConnection = { url: string; token: string };
 export type TypedLine = { text: string; at: number };
-export type CallLine = { role: "user" | "assistant"; text: string; at: number };
+export type CallLine = { role: "user" | "assistant"; text: string; at: number; card?: AgentCard };
 
 export const micError = "Can’t use your microphone. Check browser permissions and try again.";
 
@@ -45,28 +45,37 @@ export function VoiceControls({ onEnd }: { onEnd: () => void }) {
 }
 
 /**
- * What has been said and typed in the current call, until the saved messages replace it, and
- * what Backstage is doing while it thinks, and the latest partner card. `keep` holds the latest
- * lines, so they can stay on screen after the call ends. `onCreate` saves the card's plan.
+ * What has been said and typed in the current call, until the saved messages replace it, with a
+ * line for each partner a tool changed, and what Backstage is doing while it thinks. `keep` holds
+ * the latest lines, so they can stay on screen after the call ends. `onCard` gets each card as it
+ * arrives; `onOpenCard` opens one from its line.
  */
-export function LiveTranscript({ typed, keep, onCreate }: { typed: TypedLine[]; keep: RefObject<CallLine[]>; onCreate: () => void }) {
-  const lines: CallLine[] = [
+export function LiveTranscript({ typed, keep, onCard, onOpenCard }: { typed: TypedLine[]; keep: RefObject<CallLine[]>; onCard: (card: AgentCard) => void; onOpenCard: (card: AgentCard) => void }) {
+  const [cards, setCards] = useState<CallLine[]>([]);
+  useDataChannel("backstage.card", (message) => {
+    const card: AgentCard = JSON.parse(new TextDecoder().decode(message.payload));
+    // Where it arrived: after every line on screen, whatever the two clocks say.
+    const at = Math.max(Date.now(), (keep.current.at(-1)?.at ?? 0) + 1);
+    setCards((items) => [...items, { role: "assistant", text: "", at, card }]);
+    onCard(card);
+  });
+  const said: CallLine[] = [
     ...useTranscriptions().map((item) => ({ role: item.participantInfo.identity.startsWith("user-") ? "user" as const : "assistant" as const, text: item.text, at: item.streamInfo.timestamp })),
     ...typed.map((item) => ({ role: "user" as const, text: item.text, at: item.at })),
-  ].filter((line) => line.text.trim()).sort((a, b) => a.at - b.at);
+    ...cards,
+  ];
+  const lines = said.filter((line) => line.card || line.text.trim()).sort((a, b) => a.at - b.at);
   useEffect(() => {
     keep.current = lines;
   });
   const { state } = useVoiceAssistant();
   const [tool, setTool] = useState("");
   useDataChannel("tool", (message) => setTool(new TextDecoder().decode(message.payload)));
-  const [card, setCard] = useState<AgentCard | null>(null);
-  useDataChannel("backstage.card", (message) => setCard(JSON.parse(new TextDecoder().decode(message.payload))));
   const status = state === "thinking" ? toolStatus[tool] ?? "Thinking…" : null;
   return <>{lines.map((line, index) => <article key={index} className={`message message-${line.role}`}>
-    {line.role === "assistant" ? <><div className="message-avatar"><BackstageAvatar size={30} /></div><div className="message-body"><div className="message-author">Backstage <time>· {messageTime(new Date(line.at).toISOString())}</time></div><p className="message-text" dir="auto">{line.text}</p></div></> : <div className="user-message"><div className="user-bubble" dir="auto">{line.text}</div><time className="message-time">{messageTime(new Date(line.at).toISOString())}</time></div>}
+    {line.card ? <><div className="message-avatar"><BackstageAvatar size={30} /></div><div className="message-body"><CardLine card={line.card} onOpen={onOpenCard} /></div></>
+      : line.role === "assistant" ? <><div className="message-avatar"><BackstageAvatar size={30} /></div><div className="message-body"><div className="message-author">Backstage <time>· {messageTime(new Date(line.at).toISOString())}</time></div><p className="message-text" dir="auto">{line.text}</p></div></> : <div className="user-message"><div className="user-bubble" dir="auto">{line.text}</div><time className="message-time">{messageTime(new Date(line.at).toISOString())}</time></div>}
   </article>)}
-    {card && <article className="message message-assistant"><div className="message-avatar"><BackstageAvatar size={30} /></div><div className="message-body"><PartnerCard card={card} onCreate={card.status === "plan" ? onCreate : undefined} /></div></article>}
     {status && <article className="message message-assistant status-message"><div className="message-avatar"><BackstageAvatar size={30} /></div><div className="message-body"><div className="message-author">Backstage</div><p className="status-line" role="status">{status}</p></div></article>}
   </>;
 }
