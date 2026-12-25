@@ -355,8 +355,12 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .call-timer span{color:var(--text)}
 .call-center{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0}
 /* The partner's portrait sits in a soft glowing ring, with fainter rings around it. */
-.call-portrait{position:relative;margin:0 0 48px}
-.call-portrait .agent-avatar{width:min(300px,56vw,38vh);height:auto}
+.call-portrait{position:relative;margin:0 0 40px}
+.call-portrait .agent-avatar{width:min(200px,44vw,28vh);height:auto}
+/* --voice is the partner's voice level, 0 to 1, about 30 times a second. */
+@media(prefers-reduced-motion:no-preference){
+  .call-portrait::before,.call-portrait::after{transform:scale(calc(1 + min(var(--voice,0) * .6,.2)));transition:transform .12s ease-out}
+}
 .call-portrait::before{content:"";position:absolute;inset:-6%;border-radius:50%;border:10px solid rgba(var(--ring),.2);filter:blur(12px);z-index:-1}
 .call-portrait::after{content:"";position:absolute;inset:-46%;border-radius:50%;z-index:-1;pointer-events:none;background:radial-gradient(circle closest-side,transparent 61.5%,rgba(var(--ring),.22) 61.8% 62.3%,transparent 62.6% 71.9%,rgba(var(--ring),.13) 72.2% 72.6%,transparent 72.9% 84.4%,rgba(var(--ring),.07) 84.7% 85.1%,transparent 85.4% 98.8%,rgba(var(--ring),.04) 99.1% 99.5%,transparent 99.8%),radial-gradient(circle closest-side,var(--halo),transparent 80%)}
 .call-status{display:inline-flex;align-items:center;gap:10px;margin:0;padding:11px 22px;border-radius:999px;background:var(--glass-bright);backdrop-filter:blur(20px);font-size:15px;font-weight:500}
