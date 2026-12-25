@@ -9,7 +9,7 @@ import { demoMode } from "@/lib/demo";
 import { reportPending, SESSIONS_PER_AGENT, sessionScore } from "@/lib/sessions";
 import { dayLabel, durationLabel } from "@/lib/time";
 import { AgentAvatar } from "../../../agent-avatar";
-import { Topbar } from "../../../app-shell";
+import { PageTitle } from "../../../app-shell";
 import { ConfirmDialog } from "../../../dialog";
 import type { VoiceConnection } from "../../../general-call";
 import { PracticeCall } from "../../../practice-call";
@@ -101,7 +101,7 @@ export default function AgentDetails() {
   const canStart = !limitReached;
 
   return <>
-    <Topbar><nav className="breadcrumb" aria-label="Breadcrumb"><Link href="/agents">My Agents</Link><ChevronRight size={14} aria-hidden="true" />{agent ? <span dir="auto" aria-current="page">{agent.name}</span> : failed ? null : <Skeleton className="skeleton-title" />}</nav></Topbar>
+    <PageTitle back="/agents"><nav className="breadcrumb" aria-label="Breadcrumb"><Link href="/agents">My Agents</Link><ChevronRight size={14} aria-hidden="true" />{agent ? <span dir="auto" aria-current="page">{agent.name}</span> : failed ? null : <Skeleton className="skeleton-title" />}</nav></PageTitle>
     <div className="page-scroll"><div className="agent-details">
       {failed === "missing" && <p className="load-error" role="alert">This agent isn’t here anymore. <Link href="/agents">Back to My Agents</Link></p>}
       {failed === "error" && <p className="load-error" role="alert">Couldn’t load this agent. <button onClick={load}>Try again</button></p>}

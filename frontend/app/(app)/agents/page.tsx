@@ -6,7 +6,6 @@ import { ArrowUpRight, Plus } from "lucide-react";
 import { api, describeError, type Agent, type List, type TrainingSession } from "@/lib/api";
 import { personalBest, SESSIONS_PER_AGENT } from "@/lib/sessions";
 import { AgentAvatar } from "../../agent-avatar";
-import { Topbar } from "../../app-shell";
 import { BackstageAvatar } from "../../backstage-avatar";
 import { SessionDots } from "../../session-dots";
 import { Skeleton } from "../../skeleton";
@@ -41,7 +40,6 @@ export default function MyAgents() {
   }, []);
 
   return <>
-    <Topbar>My Agents</Topbar>
     <div className="page-scroll"><div className="agents">
       <div className="page-heading">
         <h1>My agents</h1>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Topbar, useShell } from "../app-shell";
+import { useShell } from "../app-shell";
 import { BackstageAvatar } from "../backstage-avatar";
 import { GeneralComposer } from "../general-composer";
 import { Skeleton } from "../skeleton";
@@ -11,7 +11,6 @@ export default function General() {
   const [draft, setDraft] = useState("");
   const firstName = profile?.name?.trim().split(/\s+/)[0] || "there";
   return <>
-    <Topbar>General</Topbar>
     <div className="conversation-view">
       <div className="welcome">
         <div className="welcome-avatar"><BackstageAvatar size={140} /></div>

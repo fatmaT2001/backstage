@@ -30,7 +30,7 @@ export function GeneralComposer({ draft, onDraftChange, submit, disabled, onEndC
             event.preventDefault();
             event.currentTarget.form?.requestSubmit();
           }
-        }} aria-label="Message" placeholder={onEndCall ? "Type a message during the call…" : "Describe a conversation you want to practice…"} />
+        }} aria-label="Message" placeholder={onEndCall ? "Type a message during the call…" : "Describe a conversation to practice…"} />
       <div className="composer-actions">
         <span className="composer-hint">{demoMode ? "Chat and calls are off in preview" : onEndCall ? "Talk or type, whichever feels easier" : "Backstage builds your practice partner"}</span>
         {!onEndCall && <button type="button" className="talk-button" disabled={locked} onClick={() => send({kind:"voice"})}><AudioLines size={16} /> {waiting ? "One moment…" : "Talk to Backstage"}</button>}

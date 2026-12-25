@@ -8,7 +8,7 @@ import { api, ApiError, type Agent, type List, type Message, type TrainingSessio
 import { reportPending, sessionScore } from "@/lib/sessions";
 import { dayLabel, durationLabel } from "@/lib/time";
 import { AgentAvatar } from "../../../agent-avatar";
-import { Topbar } from "../../../app-shell";
+import { PageTitle } from "../../../app-shell";
 import { Skeleton } from "../../../skeleton";
 import { Transcript } from "../../../transcript";
 
@@ -71,10 +71,10 @@ export default function SessionDetails() {
   const report = session?.report ?? null;
 
   return <>
-    <Topbar><nav className="breadcrumb" aria-label="Breadcrumb">
+    <PageTitle back={agent ? `/agents/${agent.id}` : "/agents"}><nav className="breadcrumb" aria-label="Breadcrumb">
       <Link href="/agents">My Agents</Link><ChevronRight size={14} aria-hidden="true" />
       {agent && session ? <><Link href={`/agents/${agent.id}`} dir="auto">{agent.name}</Link><ChevronRight size={14} aria-hidden="true" /><span dir="auto" aria-current="page">{session.title}</span></> : failed ? null : <Skeleton className="skeleton-title" />}
-    </nav></Topbar>
+    </nav></PageTitle>
     <div className="page-scroll"><div className="session-details">
       {failed === "missing" && <p className="load-error" role="alert">This session isn’t here anymore. <Link href="/agents">Back to My Agents</Link></p>}
       {failed === "error" && <p className="load-error" role="alert">Couldn’t load this session. <button onClick={load}>Try again</button></p>}

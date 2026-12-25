@@ -8,7 +8,7 @@ import { useParams } from "next/navigation";
 import { api, ApiError, describeError, streamEvents, type Agent, type AgentCard, type Conversation, type List, type Message } from "@/lib/api";
 import { toolStatus } from "@/lib/tool-status";
 import { AgentPanel } from "../../../agent-panel";
-import { Topbar, useShell, type FirstTurn } from "../../../app-shell";
+import { PageTitle, useShell, type FirstTurn } from "../../../app-shell";
 import { BackstageAvatar } from "../../../backstage-avatar";
 import { GeneralComposer } from "../../../general-composer";
 import { CallUpdates, LiveTranscript, micError, type CallLine, type TypedLine, type VoiceConnection } from "../../../general-call";
@@ -225,7 +225,7 @@ function Thread({ id }: { id: string }) {
     onDisconnected={() => { if (voice) endCall(); }}
     onError={(error) => { if (!voice) return; notify(error.name === "NotAllowedError" ? micError : "Couldn’t connect to voice. Please try again."); endCall(); }}
     style={{ display: "contents" }}>
-    <Topbar>{conversation ? <span dir="auto">{conversation.title}</span> : conversations === null ? <Skeleton className="skeleton-title" /> : "Conversation"}</Topbar>
+    <PageTitle>{conversation ? <span dir="auto">{conversation.title}</span> : conversations === null ? <Skeleton className="skeleton-title" /> : "Conversation"}</PageTitle>
     <div className="conversation-split">
       <div className="conversation-column">
         <div className="conversation-view has-messages">
