@@ -35,10 +35,18 @@ def make_partner(avatar=None, **fields):
 
 def test_report_keeps_the_objectives_and_averages_only_what_was_assessed():
     evaluation = report.Evaluation(
-        summary="You asked early.",
         training_objectives=[
-            report.Assessment(title="anything", score=130, feedback="Clear ask."),
+            report.Assessment(
+                title="anything",
+                what_worked="Clear ask.",
+                what_to_improve="Pause after it.",
+                you_said="So, um, the workload.",
+                try_instead=None,
+                score=130,
+            ),
         ],
+        summary="You asked early.",
+        recommendations=["One", "Two", "Three", "Four"],
     )
 
     result = report.to_report(OBJECTIVES, evaluation)
@@ -46,13 +54,24 @@ def test_report_keeps_the_objectives_and_averages_only_what_was_assessed():
     assert result == {
         "summary": "You asked early.",
         "training_objectives": [
-            {"title": "State the request early", "score": 100, "feedback": "Clear ask."},
+            {
+                "title": "State the request early",
+                "score": 100,
+                "what_worked": "Clear ask.",
+                "what_to_improve": "Pause after it.",
+                "you_said": None,
+                "try_instead": None,
+            },
             {
                 "title": "Repeat it when brushed off",
                 "score": None,
-                "feedback": "Not assessed in this session.",
+                "what_worked": None,
+                "what_to_improve": None,
+                "you_said": None,
+                "try_instead": None,
             },
         ],
+        "recommendations": ["One", "Two", "Three"],
         "overall_score": 100,
     }
 

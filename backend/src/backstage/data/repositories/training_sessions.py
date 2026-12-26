@@ -161,6 +161,22 @@ class TrainingSessionRepository:
             await session.refresh(training_session)
         return training_session
 
+    async def list_completed_without_report(
+        self, session: AsyncSession
+    ) -> list[tuple[TrainingSession, TrainingAgent]]:
+        """Every user's completed sessions that have no report, each with its agent, oldest
+        first."""
+        result = await session.execute(
+            select(TrainingSession, TrainingAgent)
+            .join(TrainingAgent, TrainingAgent.id == TrainingSession.agent_id)
+            .where(
+                TrainingSession.status == SessionStatus.COMPLETED,
+                TrainingSession.report.is_(None),
+            )
+            .order_by(TrainingSession.started_at)
+        )
+        return [(training_session, agent) for training_session, agent in result]
+
     async def save_report(
         self, session: AsyncSession, training_session_id: UUID, report: dict
     ) -> None:

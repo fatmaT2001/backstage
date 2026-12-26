@@ -70,10 +70,11 @@ begin
         '{
           "summary": "You described the system clearly but rushed past the trade-offs.",
           "training_objectives": [
-            {"title": "Explain a design choice", "score": 60, "feedback": "Name the alternative you rejected and why."},
-            {"title": "Handle a follow-up question", "score": 70, "feedback": "Pause before answering; you started before the question ended."},
-            {"title": "Admit what you don’t know", "score": 65, "feedback": "Say what you would check instead of guessing."}
+            {"title": "Explain a design choice", "score": 60, "what_worked": null, "what_to_improve": "Name the alternative you rejected and why.", "you_said": null, "try_instead": null},
+            {"title": "Handle a follow-up question", "score": 70, "what_worked": null, "what_to_improve": "Pause before answering; you started before the question ended.", "you_said": null, "try_instead": null},
+            {"title": "Admit what you don’t know", "score": 65, "what_worked": null, "what_to_improve": "Say what you would check instead of guessing.", "you_said": null, "try_instead": null}
           ],
+          "recommendations": [],
           "overall_score": 65
         }'::jsonb,
         '[
@@ -96,10 +97,11 @@ begin
         '{
           "summary": "Stronger trade-offs. The interviewer never pushed back, so one objective wasn’t tested.",
           "training_objectives": [
-            {"title": "Explain a design choice", "score": 78, "feedback": "Good comparison of batch and online scoring."},
-            {"title": "Handle a follow-up question", "score": 66, "feedback": "Answer the question asked before adding context."},
-            {"title": "Admit what you don’t know", "score": null, "feedback": "No question went beyond what you knew."}
+            {"title": "Explain a design choice", "score": 78, "what_worked": null, "what_to_improve": "Good comparison of batch and online scoring.", "you_said": null, "try_instead": null},
+            {"title": "Handle a follow-up question", "score": 66, "what_worked": null, "what_to_improve": "Answer the question asked before adding context.", "you_said": null, "try_instead": null},
+            {"title": "Admit what you don’t know", "score": null, "what_worked": null, "what_to_improve": null, "you_said": null, "try_instead": null}
           ],
+          "recommendations": [],
           "overall_score": 72
         }'::jsonb,
         '[
@@ -132,9 +134,10 @@ begin
         '{
           "summary": "The conversation ended before the salary came up.",
           "training_objectives": [
-            {"title": "Justify your salary request", "score": null, "feedback": "The salary never came up. Bring it up earlier next time."},
-            {"title": "Respond to a counteroffer", "score": null, "feedback": "No counteroffer was made."}
+            {"title": "Justify your salary request", "score": null, "what_worked": null, "what_to_improve": null, "you_said": null, "try_instead": null},
+            {"title": "Respond to a counteroffer", "score": null, "what_worked": null, "what_to_improve": null, "you_said": null, "try_instead": null}
           ],
+          "recommendations": [],
           "overall_score": null
         }'::jsonb,
         '[
@@ -167,8 +170,9 @@ begin
         '{
           "summary": "You opened well, then blamed the delays on Karim instead of describing them.",
           "training_objectives": [
-            {"title": "Describe the impact, not the person", "score": 74, "feedback": "Say what the delay changed for the client, not what Karim did wrong."}
+            {"title": "Describe the impact, not the person", "score": 74, "what_worked": null, "what_to_improve": "Say what the delay changed for the client, not what Karim did wrong.", "you_said": null, "try_instead": null}
           ],
+          "recommendations": [],
           "overall_score": 74
         }'::jsonb,
         '[
@@ -187,8 +191,9 @@ begin
         '{
           "summary": "Calmer, and you asked what got in the way.",
           "training_objectives": [
-            {"title": "Describe the impact, not the person", "score": 78, "feedback": "Good question about what got in the way. Name the impact first."}
+            {"title": "Describe the impact, not the person", "score": 78, "what_worked": null, "what_to_improve": "Good question about what got in the way. Name the impact first.", "you_said": null, "try_instead": null}
           ],
+          "recommendations": [],
           "overall_score": 78
         }'::jsonb,
         '[
@@ -205,8 +210,9 @@ begin
         '{
           "summary": "You named the impact on the client clearly.",
           "training_objectives": [
-            {"title": "Describe the impact, not the person", "score": 82, "feedback": "Clear impact. Agree on a next step before you end."}
+            {"title": "Describe the impact, not the person", "score": 82, "what_worked": null, "what_to_improve": "Clear impact. Agree on a next step before you end.", "you_said": null, "try_instead": null}
           ],
+          "recommendations": [],
           "overall_score": 82
         }'::jsonb,
         '[
@@ -223,8 +229,9 @@ begin
         '{
           "summary": "Clear impact and a shared plan for the next release.",
           "training_objectives": [
-            {"title": "Describe the impact, not the person", "score": 86, "feedback": "Well done. Keep the same calm tone when he pushes back."}
+            {"title": "Describe the impact, not the person", "score": 86, "what_worked": null, "what_to_improve": "Well done. Keep the same calm tone when he pushes back.", "you_said": null, "try_instead": null}
           ],
+          "recommendations": [],
           "overall_score": 86
         }'::jsonb,
         '[
@@ -241,8 +248,9 @@ begin
         '{
           "summary": "Your best take: specific, calm and focused on what happens next.",
           "training_objectives": [
-            {"title": "Describe the impact, not the person", "score": 90, "feedback": "Specific and kind. This is ready for the real conversation."}
+            {"title": "Describe the impact, not the person", "score": 90, "what_worked": null, "what_to_improve": "Specific and kind. This is ready for the real conversation.", "you_said": null, "try_instead": null}
           ],
+          "recommendations": [],
           "overall_score": 90
         }'::jsonb,
         '[

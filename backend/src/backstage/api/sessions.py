@@ -29,12 +29,18 @@ class ObjectiveAssessment(ResponseModel):
     title: str
     # Out of 100, or None when the session gave no chance to show this objective.
     score: int | None
-    feedback: str
+    what_worked: str | None
+    what_to_improve: str | None
+    # A line the user said and a better version, both set or both None.
+    you_said: str | None
+    try_instead: str | None
 
 
 class Report(ResponseModel):
     summary: str
     training_objectives: list[ObjectiveAssessment]
+    # Up to three, the most important first.
+    recommendations: list[str]
     # The rounded average of the scores given, or None when none were.
     overall_score: int | None
 

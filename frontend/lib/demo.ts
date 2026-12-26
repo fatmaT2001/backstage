@@ -91,21 +91,23 @@ function sampleData(): DemoData {
   ];
   const samples = [
     sampleSession(omar, 1, at(3), 7, {
-      summary: "You described the system clearly but rushed past the trade-offs.",
+      summary: "You described the system clearly but rushed past the trade-offs, so Omar had to pull them out of you.",
       training_objectives: [
-        { title: "Explain a design choice", score: 60, feedback: "Name the alternative you rejected and why." },
-        { title: "Handle a follow-up question", score: 70, feedback: "Pause before answering; you started before the question ended." },
-        { title: "Admit what you don’t know", score: 65, feedback: "Say what you would check instead of guessing." },
+        { title: "Explain a design choice", score: 60, what_worked: "You named the cache straight away, so the design was easy to follow.", what_to_improve: "You never said what you gave up for it. That’s what Omar wanted to hear.", you_said: "I’d put it behind an API with a cache in front.", try_instead: "I’d put a cache in front of the API. It cuts latency, and the price is scores that can be a few minutes stale." },
+        { title: "Handle a follow-up question", score: 70, what_worked: "You stayed calm when Omar asked why.", what_to_improve: "You started answering before the question ended.", you_said: null, try_instead: null },
+        { title: "Admit what you don’t know", score: 65, what_worked: null, what_to_improve: "When you weren’t sure, you guessed instead of saying what you’d check.", you_said: null, try_instead: null },
       ],
+      recommendations: ["Say the trade-off in the same sentence as the choice.", "Let each question finish, then pause for a second before you answer."],
       overall_score: 65,
     }, [["assistant", "Walk me through how you would serve this model."], ["user", "I’d put it behind an API with a cache in front."]]),
     sampleSession(omar, 2, at(1), 9, {
-      summary: "Stronger trade-offs. The interviewer never pushed back, so one objective wasn’t tested.",
+      summary: "Stronger trade-offs. Omar never asked beyond what you knew, so one objective wasn’t tested.",
       training_objectives: [
-        { title: "Explain a design choice", score: 78, feedback: "Good comparison of batch and online scoring." },
-        { title: "Handle a follow-up question", score: 66, feedback: "Answer the question asked before adding context." },
-        { title: "Admit what you don’t know", score: null, feedback: "No question went beyond what you knew." },
+        { title: "Explain a design choice", score: 78, what_worked: "You named the risk yourself: “The risk is stale scores.”", what_to_improve: "Say how you’d keep the scores fresh enough.", you_said: null, try_instead: null },
+        { title: "Handle a follow-up question", score: 66, what_worked: "You answered with a reason, not a guess.", what_to_improve: "You added context before answering the question asked.", you_said: "Repeated requests are common, and it cuts latency.", try_instead: "Because it cuts latency. Most requests repeat within a minute." },
+        { title: "Admit what you don’t know", score: null, what_worked: null, what_to_improve: null, you_said: null, try_instead: null },
       ],
+      recommendations: ["Lead with the direct answer, then add the context.", "Prepare one way to keep cached scores fresh."],
       overall_score: 72,
     }, [["assistant", "Why a cache?"], ["user", "Repeated requests are common, and it cuts latency. The risk is stale scores."]]),
     // Closed, but the Evaluation Agent hasn't written a report.
@@ -113,9 +115,10 @@ function sampleData(): DemoData {
     sampleSession(lina, 1, at(1, 60), 6, {
       summary: "The conversation ended before the salary came up.",
       training_objectives: [
-        { title: "Justify your salary request", score: null, feedback: "The salary never came up. Bring it up earlier next time." },
-        { title: "Respond to a counteroffer", score: null, feedback: "No counteroffer was made." },
+        { title: "Justify your salary request", score: null, what_worked: null, what_to_improve: null, you_said: null, try_instead: null },
+        { title: "Respond to a counteroffer", score: null, what_worked: null, what_to_improve: null, you_said: null, try_instead: null },
       ],
+      recommendations: ["Bring up the salary in your first two minutes."],
       overall_score: null,
     }, [["assistant", "أهلاً! مبروك على العرض. Any questions before we finalize?"], ["user", "Thank you! عندي سؤال عن الـ start date الأول."]]),
   ];
@@ -123,7 +126,8 @@ function sampleData(): DemoData {
   for (let number = 1; number <= 5; number++) {
     samples.push(sampleSession(karim, number, at(4 - number * 0.5), 5, {
       summary: "You kept the feedback about the work.",
-      training_objectives: [{ title: "Describe the impact, not the person", score: 70 + number * 4, feedback: "Give one concrete example of the impact." }],
+      training_objectives: [{ title: "Describe the impact, not the person", score: 70 + number * 4, what_worked: "You opened with the deadlines, not with Karim.", what_to_improve: "Give one concrete example of the impact.", you_said: null, try_instead: null }],
+      recommendations: ["Name what the delay changed for the client."],
       overall_score: 70 + number * 4,
     }, [["user", "I want to talk about the last two deadlines."], ["assistant", "Okay… is something wrong?"]]));
   }

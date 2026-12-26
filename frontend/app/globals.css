@@ -4,6 +4,7 @@
 :root{
   --ink:255,255,255;--ring:255,255,255;--halo:rgba(255,255,255,.16);
   --text:#f5f5f7;--soft:rgba(255,255,255,.8);--muted:rgba(255,255,255,.55);--faint:rgba(255,255,255,.38);--line:rgba(255,255,255,.07);--danger:#f0948b;
+  --good:#9fd3a9;--good-tint:rgba(140,210,155,.09);--danger-tint:rgba(240,148,139,.08);
   --label:var(--faint);--accent:var(--muted);
   --glass:linear-gradient(180deg,rgba(255,255,255,.11),rgba(255,255,255,.045) 50%,rgba(255,255,255,.02));
   --glass-bright:linear-gradient(180deg,rgba(255,255,255,.2),rgba(255,255,255,.085) 50%,rgba(255,255,255,.05));
@@ -19,6 +20,7 @@
 :root[data-theme=light]{
   --ink:37,27,19;--ring:120,113,106;--halo:rgba(255,254,252,.95);
   --text:#251b13;--soft:#45362a;--muted:#6e5a48;--faint:#9a8571;--line:rgba(140,132,124,.24);--danger:#b4473c;
+  --good:#3d7a4c;--good-tint:rgba(61,122,76,.08);--danger-tint:rgba(180,71,60,.07);
   --label:#7a5c41;--accent:#8b6c50;
   --glass:linear-gradient(180deg,rgba(255,255,254,.64),rgba(253,252,250,.34) 50%,rgba(250,248,246,.22));
   --glass-bright:linear-gradient(180deg,rgba(255,255,254,.92),rgba(253,252,250,.64) 50%,rgba(250,248,246,.5));
@@ -335,6 +337,22 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .assessment p{margin:8px 0 0;color:rgba(var(--ink),.62);line-height:1.55}
 .score-bar{height:6px;border-radius:6px;background:rgba(var(--ink),.08);margin-top:12px;overflow:hidden}
 .score-bar span{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,rgba(var(--ink),.45),rgb(var(--ink)));box-shadow:0 0 8px rgba(var(--ink),.4)}
+/* Report points: green for what worked, red for what to improve, then a line said better. */
+.point{margin-top:12px;padding:12px 14px;border-radius:12px}
+.point-good{background:var(--good-tint)}
+.point-bad{background:var(--danger-tint)}
+.point-label{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase}
+.point-good .point-label{color:var(--good)}
+.point-bad .point-label{color:var(--danger)}
+.assessment .point p{margin:6px 0 0;color:rgba(var(--ink),.78)}
+.rephrase{display:grid;grid-template-columns:76px 1fr;gap:8px 12px;margin:10px 0 0;padding:12px 14px;border-radius:12px;border:1px solid var(--line)}
+.rephrase dt{font-size:10.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);padding-top:2px}
+.rephrase dd{margin:0;line-height:1.5}
+.rephrase-said{color:rgba(var(--ink),.6)}
+.rephrase-try{color:var(--text)}
+.recommendations ol{margin:0;padding:0;list-style:none;display:grid;gap:10px;counter-reset:recommendation}
+.recommendations li{counter-increment:recommendation;display:flex;gap:14px;align-items:flex-start;padding:14px 18px;border-radius:16px;background:var(--glass);line-height:1.55;color:rgba(var(--ink),.8)}
+.recommendations li::before{content:counter(recommendation);flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:rgba(var(--ink),.08);font-size:12px;font-weight:600;color:var(--text)}
 
 /* Dialogs */
 .dialog{width:min(440px,calc(100% - 32px));border:0;border-radius:24px;background:var(--glass-solid);color:var(--text);padding:24px 26px;box-shadow:0 30px 80px rgba(0,0,0,.7);backdrop-filter:blur(24px)}

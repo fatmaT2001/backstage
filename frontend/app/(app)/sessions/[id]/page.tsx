@@ -3,7 +3,7 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ChevronRight } from "lucide-react";
+import { ArrowUp, Check, ChevronRight } from "lucide-react";
 import { api, ApiError, type Agent, type List, type Message, type TrainingSession } from "@/lib/api";
 import { reportPending, sessionScore } from "@/lib/sessions";
 import { dayLabel, durationLabel } from "@/lib/time";
@@ -106,8 +106,18 @@ export default function SessionDetails() {
               <ul className="assessments">{report.training_objectives.map((objective, index) => <li key={index} className="assessment">
                 <div className="assessment-heading"><h3 dir="auto">{objective.title}</h3><span>{objective.score === null ? "Not assessed" : `${objective.score}/100`}</span></div>
                 {objective.score !== null && <div className="score-bar" aria-hidden="true"><span style={{ width: `${objective.score}%` }} /></div>}
-                <p dir="auto">{objective.feedback}</p>
+                {objective.what_worked && <div className="point point-good"><div className="point-label"><Check size={13} aria-hidden="true" /> What worked</div><p dir="auto">{objective.what_worked}</p></div>}
+                {objective.what_to_improve && <div className="point point-bad"><div className="point-label"><ArrowUp size={13} aria-hidden="true" /> What to improve</div><p dir="auto">{objective.what_to_improve}</p></div>}
+                {objective.you_said && objective.try_instead && <dl className="rephrase">
+                  <dt>You said</dt><dd className="rephrase-said" dir="auto">“{objective.you_said}”</dd>
+                  <dt>Try</dt><dd className="rephrase-try" dir="auto">“{objective.try_instead}”</dd>
+                </dl>}
+                {!objective.what_worked && !objective.what_to_improve && <p>This didn’t come up in the session.</p>}
               </li>)}</ul>
+              {report.recommendations.length > 0 && <section className="recommendations" aria-labelledby="recommendations-title">
+                <h2 id="recommendations-title" className="section-label">Recommendations</h2>
+                <ol>{report.recommendations.map((recommendation, index) => <li key={index} dir="auto">{recommendation}</li>)}</ol>
+              </section>}
             </div>)}
 
           {tab === "transcript" && (transcriptFailed ? <p className="load-error" role="alert">Couldn’t load the transcript. <button onClick={() => loadTranscript(session.conversation_id)}>Try again</button></p>
