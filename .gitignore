@@ -10,6 +10,8 @@ node_modules/
 __pycache__/
 *.log
 *.md
+!/README.md
+!/docs/SYSTEM_DESIGN.md
 dist/
 *.py[cod]
 .pytest_cache/
