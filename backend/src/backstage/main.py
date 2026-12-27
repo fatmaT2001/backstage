@@ -2,6 +2,10 @@
 
 import logging
 
+# Before FastAPI, which it patches.
+from backstage.telemetry import flush_traces
+
+# isort: split
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,8 +19,20 @@ from backstage.errors import ApiError, ErrorCode
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("backstage")
 
+
+class BackstageAPI(FastAPI):
+    async def __call__(self, scope, receive, send) -> None:
+        """Vercel can freeze the process once this returns, so the traces go out first. The user
+        already has the whole response by then."""
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            if scope["type"] == "http":
+                await flush_traces()
+
+
 # Vercel sends only /api/* to this service, so the docs live there too.
-app = FastAPI(
+app = BackstageAPI(
     title="Backstage API",
     version="0.1.0",
     docs_url="/api/docs",

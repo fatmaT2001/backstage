@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     tts_voice: str = "a167e0f3-df7e-4d52-a9c3-f949145efdab"
     tts_arabic_language: str = "ar"
     role_play_model: str = "google/gemini-3.8-live"
+    # Without an endpoint, tracing is off.
+    otel_exporter_otlp_endpoint: str = ""
+    otel_exporter_otlp_headers: str = ""
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
