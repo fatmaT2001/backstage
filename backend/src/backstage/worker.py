@@ -10,6 +10,7 @@ from livekit.plugins import krisp, silero
 from backstage.agent.general.assistant import build_session as general_session
 from backstage.agent.role_playing.assistant import build_session as role_playing_session
 from backstage.config import settings
+from backstage.llms import configured_models
 from backstage.telemetry import start_tracing
 from backstage.voice import AGENT_NAME, VoiceJob
 
@@ -28,6 +29,7 @@ def trace_calls() -> None:
 
 def prewarm(proc: JobProcess) -> None:
     trace_calls()
+    configured_models()
     proc.userdata["vad"] = silero.VAD.load()
 
 
