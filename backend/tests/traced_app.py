@@ -40,6 +40,8 @@ from backstage import main
 # isort: split
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
+from langchain.agents import create_agent
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
 from backstage.data.session import engine
 
@@ -64,10 +66,21 @@ async def queried():
         pass
 
 
+class NamedModel(FakeListChatModel):
+    model_name: str = "fake"
+
+
+@main.app.get("/api/asked")
+async def asked():
+    agent = create_agent(NamedModel(responses=["a private answer"]))
+    await agent.ainvoke({"messages": [("user", "a private question")]})
+
+
 client = TestClient(main.app, raise_server_exceptions=False)
 result = {}
-for path in ("me", "broken", "streamed", "queried", "health"):
+for path in ("me", "broken", "streamed", "queried", "asked", "health"):
     received.clear()
     client.get(f"/api/{path}")
     result[path] = [span.name for span in received]
+    assert "private" not in str(received)
 print(json.dumps(result))

@@ -2,10 +2,6 @@
 
 import logging
 
-# Before FastAPI, which it patches.
-from backstage.telemetry import flush_traces
-
-# isort: split
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,6 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from backstage.api import agents, conversations, me, sessions
 from backstage.config import settings
 from backstage.errors import ApiError, ErrorCode
+from backstage.telemetry import flush_traces, start_tracing
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("backstage")
@@ -39,6 +36,7 @@ app = BackstageAPI(
     redoc_url=None,
     openapi_url="/api/openapi.json",
 )
+start_tracing("backstage-api", app)
 
 
 def error_response(status_code: int, code: ErrorCode, message: str) -> JSONResponse:

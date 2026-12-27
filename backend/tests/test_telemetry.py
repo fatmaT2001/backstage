@@ -21,5 +21,6 @@ def test_every_request_is_exported_as_it_ends():
         "streamed": ["GET /api/streamed"],
         # Nothing listens on the database's port, so only the attempt to connect shows.
         "queried": ["connect", "GET /api/queried"],
+        "asked": ["chat fake", "invoke_agent", "GET /api/asked"],
         "health": [],
     }

@@ -1,13 +1,13 @@
-"""Traces to Grafana Cloud over OpenTelemetry.
-
-Import this before FastAPI and SQLAlchemy: it patches both as it loads.
-"""
+"""Traces to Grafana Cloud over OpenTelemetry: the API's requests, database queries, and the
+agents' runs, model calls and tools. The voice worker adds LiveKit's calls."""
 
 import asyncio
 
+from fastapi import FastAPI
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.instrumentation.genai.langchain import LangChainInstrumentor
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
@@ -15,19 +15,30 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.util.re import parse_env_headers
 
 from backstage.config import settings
+from backstage.data.session import engine
 
-if settings.otel_exporter_otlp_endpoint:
+
+def start_tracing(service: str, app: FastAPI | None = None) -> TracerProvider | None:
+    """Call once per process, with the app when there is one. None when no endpoint is set."""
+    if not settings.otel_exporter_otlp_endpoint:
+        return None
     exporter = OTLPSpanExporter(
         endpoint=f"{settings.otel_exporter_otlp_endpoint}/v1/traces",
         headers=parse_env_headers(settings.otel_exporter_otlp_headers, liberal=True),
         timeout=3,
     )
-    provider = TracerProvider(resource=Resource.create({"service.name": "backstage-api"}))
+    resource = Resource.create({"service.name": service, "agento11y.record": "true"})
+    provider = TracerProvider(resource=resource)
     provider.add_span_processor(BatchSpanProcessor(exporter))
     trace.set_tracer_provider(provider)
 
-    FastAPIInstrumentor().instrument(excluded_urls="api/health", exclude_spans=["receive", "send"])
-    SQLAlchemyInstrumentor().instrument(skip_dep_check=True)
+    SQLAlchemyInstrumentor().instrument(engine=engine.sync_engine, skip_dep_check=True)
+    LangChainInstrumentor().instrument()
+    if app:
+        FastAPIInstrumentor.instrument_app(
+            app, excluded_urls="api/health", exclude_spans=["receive", "send"]
+        )
+    return provider
 
 
 async def flush_traces() -> None:
