@@ -29,9 +29,11 @@ else:
 engine = create_async_engine(
     _async_database_url(settings.database_url),
     hide_parameters=True,  # They can hold conversation content.
-    # Supabase's transaction pooler doesn't support cached prepared statements.
+    # Supabase's transaction pooler doesn't support cached prepared statements, and both asyncpg
+    # and SQLAlchemy keep a cache.
     connect_args={
         "statement_cache_size": 0,
+        "prepared_statement_cache_size": 0,
         "prepared_statement_name_func": lambda: f"__asyncpg_{uuid4()}__",
     },
     **pool_options,
