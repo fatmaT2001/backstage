@@ -1,9 +1,10 @@
 """The Role-playing Agent on a call: Gemini Live plays the partner, speech to speech, through
 LiveKit Inference.
 
-Every line is saved into the session's conversation as it is said. With one minute left the
-partner is told to wrap up, and at the limit the call closes. However the call ends, the session
-is closed, and if the user spoke, the Evaluation Agent writes its report.
+Every line is saved into the session's conversation as it is said. The partner gets a private note
+with the time left every three minutes, is told to wrap up with one minute left, and at the limit
+the call closes. However the call ends, the session is closed, and if the user spoke, the
+Evaluation Agent writes its report.
 """
 
 import asyncio
@@ -42,8 +43,13 @@ message_repository = MessageRepository()
 training_agent_repository = TrainingAgentRepository()
 training_session_repository = TrainingSessionRepository()
 
+TIME_NOTE_EVERY = 3 * 60
 WRAP_UP_BEFORE = timedelta(minutes=1)
 OPENING = "Begin the opening: greet the user in character, in one short line."
+TIME_NOTE = (
+    "Private note from the system: about {minutes} minutes of the call are left. Do not answer or "
+    "mention this note. Carry on with the conversation."
+)
 WRAP_UP = "One minute is left. Give the user a heads-up in character, then close."
 END_WHEN = (
     "Only after the close: the topic is settled or time is nearly up, you told the user you are "
@@ -64,9 +70,11 @@ class RolePlayingAgent(Agent):
         super().__init__(instructions=instructions, tools=end_call.tools)
         self.ends_at = ends_at
         self.clock: asyncio.Task | None = None
+        self.time_notes: asyncio.Task | None = None
 
     async def on_enter(self) -> None:
         self.clock = asyncio.create_task(self.keep_time())
+        self.time_notes = asyncio.create_task(self.tell_time_left())
         self.session.generate_reply(instructions=OPENING)
 
     async def keep_time(self) -> None:
@@ -75,6 +83,17 @@ class RolePlayingAgent(Agent):
         self.session.generate_reply(instructions=WRAP_UP)
         await asyncio.sleep(seconds_until(self.ends_at))
         self.session.shutdown()
+
+    async def tell_time_left(self) -> None:
+        """Tells the partner the time left, twice, without asking it to speak."""
+        for _ in range(2):
+            await asyncio.sleep(TIME_NOTE_EVERY)
+            # Updating the context mid-turn can delete the line being said.
+            await self.session.wait_for_idle()
+            minutes = round(seconds_until(self.ends_at) / 60)
+            chat_ctx = self.chat_ctx.copy()
+            chat_ctx.add_message(role="system", content=TIME_NOTE.format(minutes=minutes))
+            await self.update_chat_ctx(chat_ctx)
 
 
 async def build_session(
@@ -133,8 +152,9 @@ async def build_session(
             task.add_done_callback(saves.discard)
 
     async def finish(_reason: str) -> None:
-        if agent.clock:
-            agent.clock.cancel()
+        for task in (agent.clock, agent.time_notes):
+            if task:
+                task.cancel()
         await asyncio.gather(*saves, return_exceptions=True)
         async with SessionFactory() as db:
             await training_session_repository.end(db, training_session.id, job.user_id)

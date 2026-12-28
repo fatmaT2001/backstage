@@ -218,3 +218,30 @@ async def test_the_partner_wraps_up_then_the_call_closes_at_the_limit(call, monk
 
     fake.generate_reply.assert_called_once_with(instructions=assistant.WRAP_UP)
     fake.shutdown.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_the_partner_is_told_the_time_left_without_being_asked_to_speak(call, monkeypatch):
+    assistant, _ = call
+    now = datetime.now(UTC)
+
+    async def sleep(seconds):
+        nonlocal now
+        now += timedelta(seconds=seconds)
+
+    monkeypatch.setattr(assistant, "asyncio", SimpleNamespace(sleep=sleep))
+    monkeypatch.setattr(assistant, "seconds_until", lambda moment: (moment - now).total_seconds())
+    fake = FakeSession()
+    fake.wait_for_idle = AsyncMock()
+    monkeypatch.setattr(assistant.RolePlayingAgent, "session", property(lambda self: fake))
+    agent = assistant.RolePlayingAgent("Be Salma.", now + timedelta(minutes=10))
+
+    await agent.tell_time_left()
+
+    notes = [item for item in agent.chat_ctx.items if item.type == "message"]
+    assert [(note.role, note.text_content) for note in notes] == [
+        ("system", assistant.TIME_NOTE.format(minutes=7)),
+        ("system", assistant.TIME_NOTE.format(minutes=4)),
+    ]
+    assert fake.wait_for_idle.await_count == 2
+    fake.generate_reply.assert_not_called()
