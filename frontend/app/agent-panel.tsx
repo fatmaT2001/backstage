@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { Mic, Trash2, X } from "lucide-react";
 import { api, describeError, type AgentCard } from "@/lib/api";
+import { removeAgent } from "@/lib/queries";
 import { AgentAvatar } from "./agent-avatar";
 import { ConfirmDialog } from "./dialog";
 import { useToast } from "./toast";
@@ -22,6 +24,7 @@ export function CardLine({ card, onOpen }: { card: AgentCard; onOpen: (card: Age
 /** The conversation's partner, read-only: it changes by talking. On a phone it is a sheet that `open` shows. */
 export function AgentPanel({ card, open, onClose, onDeleted }: { card: AgentCard; open: boolean; onClose: () => void; onDeleted: () => void }) {
   const notify = useToast();
+  const queryClient = useQueryClient();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -29,6 +32,7 @@ export function AgentPanel({ card, open, onClose, onDeleted }: { card: AgentCard
     setDeleting(true);
     try {
       await api(`/api/agents/${card.agent_id}`, { method: "DELETE" });
+      removeAgent(queryClient, card.agent_id);
       onDeleted();
     } catch (error) {
       notify(describeError(error, "Couldn’t delete the agent."));

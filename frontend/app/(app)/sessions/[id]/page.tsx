@@ -3,8 +3,9 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, Check, ChevronRight } from "lucide-react";
-import { api, ApiError, type SessionDetails } from "@/lib/api";
+import { loadFailure, queries, sessionsChanged } from "@/lib/queries";
 import { reportPending, sessionScore } from "@/lib/sessions";
 import { dayLabel, durationLabel } from "@/lib/time";
 import { AgentAvatar } from "../../../agent-avatar";
@@ -16,33 +17,15 @@ type Tab = "report" | "transcript";
 
 export default function SessionPage() {
   const { id } = useParams<{ id: string }>();
-  // null while loading.
-  const [session, setSession] = useState<SessionDetails | null>(null);
-  const [failed, setFailed] = useState<"missing" | "error" | null>(null);
+  const queryClient = useQueryClient();
+  const { data: session, error, dataUpdatedAt, refetch } = useQuery(queries.session(id));
+  const failed = loadFailure(error, session);
   const [tab, setTab] = useState<Tab>("report");
 
-  async function load() {
-    setFailed(null);
-    try {
-      setSession(await api<SessionDetails>(`/api/sessions/${id}`));
-    } catch (error) {
-      setFailed(error instanceof ApiError && error.status === 404 ? "missing" : "error");
-    }
-  }
-
-  useEffect(() => {
-    load();
-  }, [id]);
-
-  const waitingForReport = session !== null && reportPending(session);
+  const waitingForReport = session !== undefined && reportPending(session, dataUpdatedAt);
   useEffect(() => {
     if (!waitingForReport) return;
-    const timer = setInterval(async () => {
-      try {
-        setSession(await api<SessionDetails>(`/api/sessions/${id}`));
-      } catch {}
-    }, 4000);
-    return () => clearInterval(timer);
+    return () => void sessionsChanged(queryClient);
   }, [waitingForReport, id]);
 
   function switchTab(event: KeyboardEvent) {
@@ -62,8 +45,8 @@ export default function SessionPage() {
     </nav></PageTitle>
     <div className="page-scroll"><div className="session-details">
       {failed === "missing" && <p className="load-error" role="alert">This session isn’t here anymore. <Link href="/agents">Back to My Agents</Link></p>}
-      {failed === "error" && <p className="load-error" role="alert">Couldn’t load this session. <button onClick={load}>Try again</button></p>}
-      {!failed && session === null && <div role="status" aria-label="Loading session"><Skeleton className="skeleton-line skeleton-line-short" /><Skeleton className="skeleton-heading" /><Skeleton className="skeleton-panel" /></div>}
+      {failed === "error" && <p className="load-error" role="alert">Couldn’t load this session. <button onClick={() => refetch()}>Try again</button></p>}
+      {!failed && !session && <div role="status" aria-label="Loading session"><Skeleton className="skeleton-line skeleton-line-short" /><Skeleton className="skeleton-heading" /><Skeleton className="skeleton-panel" /></div>}
 
       {!failed && session && agent && <>
         <div className="session-heading">
@@ -71,7 +54,7 @@ export default function SessionPage() {
             <h1 dir="auto">{session.title}</h1>
             <p>{dayLabel(session.started_at)}{session.duration_seconds !== null && ` · ${durationLabel(session.duration_seconds)}`}</p>
           </div>
-          <span className="session-score">{sessionScore(session)}</span>
+          <span className="session-score">{sessionScore(session, dataUpdatedAt)}</span>
         </div>
 
         <div className="tabs" role="tablist" aria-label="Session" onKeyDown={switchTab}>

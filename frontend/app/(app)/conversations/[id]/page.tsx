@@ -5,7 +5,9 @@ import { LiveKitRoom, RoomAudioRenderer } from "@livekit/components-react";
 import { Room } from "livekit-client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { api, ApiError, describeError, streamEvents, type Agent, type AgentCard, type Conversation, type Message, type MessageList } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { api, ApiError, describeError, streamEvents, type AgentCard, type Conversation, type Message, type MessageList } from "@/lib/api";
+import { queries, removeAgent } from "@/lib/queries";
 import { toolStatus } from "@/lib/tool-status";
 import { AgentPanel } from "../../../agent-panel";
 import { PageTitle, useShell, type FirstTurn } from "../../../app-shell";
@@ -27,15 +29,24 @@ function followNewest(list: HTMLDivElement | null) {
   return () => observer.disconnect();
 }
 
+/** The conversation's newest partner as it is now: it may have changed or gone since its card. */
+function newestPartner({ items, partner }: MessageList): AgentCard | null {
+  const newest = items.flatMap((message) => message.cards ?? []).at(-1);
+  return newest && partner ? { ...newest, ...partner } : null;
+}
+
 export default function GeneralConversation() {
   const { id } = useParams<{ id: string }>();
   return <Thread key={id} id={id} />;
 }
 
 function Thread({ id }: { id: string }) {
-  const { conversations, takeFirstTurn, refreshHistory, upsertConversation } = useShell();
+  const { conversations, takeFirstTurn, refreshAfterAssistant, upsertConversation } = useShell();
   const notify = useToast();
-  const [messages, setMessages] = useState<Message[] | null>(null);
+  const queryClient = useQueryClient();
+  const [cached] = useState(() => queryClient.getQueryData(queries.messages(id).queryKey));
+  // Kept apart from the cache, so a reload can't replace an answer while it is being written.
+  const [messages, setMessages] = useState<Message[] | null>(cached?.items ?? null);
   const [failed, setFailed] = useState<"missing" | "error" | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -44,25 +55,30 @@ function Thread({ id }: { id: string }) {
   const [voice, setVoice] = useState<VoiceConnection | null>(null);
   const [typedInCall, setTypedInCall] = useState<TypedLine[]>([]);
   // The partner in the panel, and whether a phone shows it.
-  const [panel, setPanel] = useState<AgentCard | null>(null);
+  const [panel, setPanel] = useState<AgentCard | null>(cached ? newestPartner(cached) : null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [room] = useState(() => new Room());
   const opening = useRef(0);
   const callLines = useRef<CallLine[]>([]);
 
+  function loadMessages() {
+    return queryClient.query({ ...queries.messages(id), staleTime: 0 });
+  }
+
   async function openConversation() {
     const version = ++opening.current;
     setFailed(null);
     try {
-      const loaded = await api<MessageList>(`/api/conversations/${id}/messages`);
+      const loaded = await loadMessages();
       if (version !== opening.current) return;
       setMessages(loaded.items);
-      showNewestPartner(loaded.items, loaded.partner);
+      setPanel(newestPartner(loaded));
       const first = takeFirstTurn(id);
       if (first) void submit(first);
     } catch (error) {
       if (version !== opening.current) return;
-      setFailed(error instanceof ApiError && error.status === 404 ? "missing" : "error");
+      if (error instanceof ApiError && error.status === 404) setFailed("missing");
+      else if (!cached) setFailed("error");
     }
   }
 
@@ -73,14 +89,9 @@ function Thread({ id }: { id: string }) {
     };
   }, [id]);
 
-  /** The conversation's newest partner as it is now: it may have changed or gone since its card. */
-  function showNewestPartner(saved: Message[], partner: Agent | null) {
-    const newest = saved.flatMap((message) => message.cards ?? []).at(-1);
-    if (newest && partner) setPanel({ ...newest, ...partner });
-  }
-
   /** A card a tool just answered with. A deleted partner leaves the panel if it is there. */
   function showCard(card: AgentCard) {
+    if (card.status === "deleted") removeAgent(queryClient, card.agent_id);
     setPanel((current) => (card.status !== "deleted" ? card : current?.agent_id === card.agent_id ? null : current));
   }
 
@@ -97,6 +108,8 @@ function Thread({ id }: { id: string }) {
   }
 
   async function submit(turn: FirstTurn) {
+    // A reload still on its way would replace what this turn adds.
+    ++opening.current;
     if (turn.kind === "voice") await startCall();
     else await sendMessage(turn.content);
   }
@@ -158,7 +171,7 @@ function Thread({ id }: { id: string }) {
             showCard(event.card);
             showReply();
           }
-          if (event.ok && changingTools.has(event.name)) refreshHistory();
+          if (event.ok && changingTools.has(event.name)) refreshAfterAssistant();
         }
         else if (event.type === "slow" && waitingOn) waitingOn = "This is taking longer than usual…";
       });
@@ -179,7 +192,7 @@ function Thread({ id }: { id: string }) {
   /** Swaps the shown messages for their saved copies in place, then updates the title. */
   async function syncSaved() {
     try {
-      const saved = await api<MessageList>(`/api/conversations/${id}/messages`);
+      const saved = await loadMessages();
       setMessages((items) => saved.items.map((message, index) => ({ ...message, key: items?.[index]?.key ?? message.id })));
       await refreshTitle(saved.items.length);
     } catch (error) {
@@ -205,7 +218,7 @@ function Thread({ id }: { id: string }) {
     callLines.current = [];
     setMessages((items) => [...(items ?? []), ...spoken.map((line, index) => ({ id: `call-${index}`, conversation_id: id, role: line.role, content: line.text, modality: "voice" as const, created_at: new Date(line.at).toISOString(), cards: line.card ? [line.card] : [], key: `call-${line.at}-${index}` }))]);
     setVoice(null);
-    refreshHistory();
+    refreshAfterAssistant();
     setSyncing(true);
     await new Promise((resolve) => setTimeout(resolve, 1500));
     await syncSaved();
@@ -241,6 +254,6 @@ function Thread({ id }: { id: string }) {
       {panel && <AgentPanel card={panel} open={panelOpen} onClose={() => setPanelOpen(false)} onDeleted={() => { setPanel(null); setPanelOpen(false); }} />}
     </div>
     <RoomAudioRenderer />
-    {voice && <CallUpdates onChange={refreshHistory} />}
+    {voice && <CallUpdates onChange={refreshAfterAssistant} />}
   </LiveKitRoom>;
 }

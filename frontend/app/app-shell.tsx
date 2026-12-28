@@ -4,9 +4,11 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, MessageCircle, PanelLeftClose, PanelLeftOpen, Plus, Trash2, Users, X } from "lucide-react";
-import { api, describeError, type Conversation, type Me, type Profile } from "@/lib/api";
+import { api, describeError, type Conversation, type Profile } from "@/lib/api";
 import { demoMode } from "@/lib/demo";
+import { agentsChanged, loadFailure, queries, updateMe } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/client";
 import { currentTheme, saveTheme } from "@/lib/theme";
 import { signOut } from "./auth/actions";
@@ -24,7 +26,7 @@ type Shell = {
   pageSlot: HTMLElement | null;
   startConversation: (turn?: FirstTurn) => Promise<void>;
   takeFirstTurn: (id: string) => FirstTurn | undefined;
-  refreshHistory: () => void;
+  refreshAfterAssistant: () => void;
   upsertConversation: (conversation: Conversation) => void;
 };
 
@@ -52,9 +54,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const notify = useToast();
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [conversations, setConversations] = useState<Conversation[] | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const queryClient = useQueryClient();
+  const { data: me, error, refetch } = useQuery(queries.me());
+  const profile = me ?? null;
+  const conversations = me?.conversations ?? null;
+  const loadFailed = loadFailure(error, me) !== null;
   const [picture, setPicture] = useState<string | null>(null);
   const [pictureFailed, setPictureFailed] = useState(false);
   // The conversations panel: a drawer on phones, hideable on wider screens.
@@ -69,29 +73,17 @@ export function AppShell({ children }: { children: ReactNode }) {
   const accountMenuRef = useRef<HTMLDivElement>(null);
   // Hold the first turn in memory across the route change, never in the URL.
   const pending = useRef<{ id: string; turn: FirstTurn } | null>(null);
-  const refreshVersion = useRef(0);
 
-  async function load(quiet = false) {
-    const version = ++refreshVersion.current;
-    if (!quiet) {
-      setLoadFailed(false);
-      setConversations(null);
-    }
-    try {
-      const me = await api<Me>("/api/me");
-      if (version !== refreshVersion.current) return;
-      setLoadFailed(false);
-      setProfile(me);
-      setConversations(me.conversations);
-    } catch (error) {
-      if (version !== refreshVersion.current) return;
-      if (!quiet) setLoadFailed(true);
-      notify(describeError(error, "Couldn’t load your conversations."));
-    }
+  useEffect(() => {
+    if (loadFailed) notify(describeError(error, "Couldn’t load your conversations."));
+  }, [loadFailed]);
+
+  function refreshAfterAssistant() {
+    void queryClient.invalidateQueries({ queryKey: queries.me().queryKey });
+    void agentsChanged(queryClient);
   }
 
   useEffect(() => {
-    load();
     setHistoryHidden(localStorage.getItem(HISTORY_KEY) === "hidden");
     // Google's profile picture comes with the sign-in, not from the API.
     if (!demoMode) createClient().auth.getSession().then(({ data }) => {
@@ -134,7 +126,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       const conversation = await api<Conversation>("/api/conversations", { method: "POST", body: JSON.stringify({}) });
       if (window.location.pathname !== pathname) return;
       pending.current = turn ? { id: conversation.id, turn } : null;
-      setConversations((items) => [conversation, ...(items ?? [])]);
+      upsertConversation(conversation);
       router.push(`/conversations/${conversation.id}`);
     } catch (error) {
       notify(describeError(error, "Couldn’t start a conversation."));
@@ -144,14 +136,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   function upsertConversation(conversation: Conversation) {
-    setConversations((items) => [conversation, ...(items ?? []).filter((item) => item.id !== conversation.id)]);
+    updateMe(queryClient, (current) => ({ ...current, conversations: [conversation, ...current.conversations.filter((item) => item.id !== conversation.id)] }));
   }
 
   async function deleteConversation(id: string) {
     setBusy(`delete:${id}`);
     try {
       await api(`/api/conversations/${id}`, { method: "DELETE" });
-      setConversations((items) => (items ?? []).filter((item) => item.id !== id));
+      queryClient.removeQueries({ queryKey: queries.messages(id).queryKey });
+      updateMe(queryClient, (current) => ({ ...current, conversations: current.conversations.filter((item) => item.id !== id) }));
       setDeletingId(null);
       if (pathname === `/conversations/${id}`) router.push("/");
     } catch (error) {
@@ -180,7 +173,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     setBusy("clear-memory");
     try {
       await api("/api/me/memory", { method: "DELETE" });
-      setProfile((current) => current && { ...current, long_term_memory: "" });
+      updateMe(queryClient, (current) => ({ ...current, long_term_memory: "" }));
       setConfirmClearMemory(false);
     } catch (error) {
       notify(describeError(error, "Couldn’t clear the memory."));
@@ -195,7 +188,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const initial = displayName.slice(0, 1).toLocaleUpperCase();
   const deleting = conversations?.find((item) => item.id === deletingId) ?? null;
 
-  return <ShellContext.Provider value={{ profile, conversations, loadFailed, pageSlot, startConversation, takeFirstTurn, refreshHistory: () => load(true), upsertConversation }}>
+  return <ShellContext.Provider value={{ profile, conversations, loadFailed, pageSlot, startConversation, takeFirstTurn, refreshAfterAssistant, upsertConversation }}>
     <div className="app-shell">
       <header className="topnav">
         {onGeneral && <button className="icon-button mobile-menu" onClick={() => setHistoryOpen(true)} aria-label="Show conversations"><PanelLeftOpen size={19} /></button>}
@@ -232,7 +225,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <h2 className="history-label">CONVERSATIONS</h2>
           <div className="conversation-list">
-            {loadFailed && <p className="load-error" role="alert">Couldn’t load your conversations. <button onClick={() => load()}>Try again</button></p>}
+            {loadFailed && <p className="load-error" role="alert">Couldn’t load your conversations. <button onClick={() => refetch()}>Try again</button></p>}
             {conversations === null && !loadFailed && <div role="status" aria-label="Loading conversations">{[0, 1, 2, 3].map((row) => <Skeleton key={row} className="skeleton-conversation" />)}</div>}
             {conversations?.length === 0 && <p className="history-note">Your conversations with the General Assistant show up here.</p>}
             {conversations?.map((conversation) => <div key={conversation.id} className={`conversation-item ${pathname === `/conversations/${conversation.id}` ? "conversation-active" : ""}`} aria-busy={busy === `delete:${conversation.id}`}>

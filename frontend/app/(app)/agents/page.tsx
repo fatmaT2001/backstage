@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import Link from "next/link";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Plus } from "lucide-react";
-import { api, describeError, type AgentSummary, type List } from "@/lib/api";
+import { describeError } from "@/lib/api";
+import { loadFailure, preloadAgent, queries } from "@/lib/queries";
 import { SESSIONS_PER_AGENT } from "@/lib/sessions";
 import { AgentAvatar } from "../../agent-avatar";
 import { BackstageAvatar } from "../../backstage-avatar";
@@ -16,24 +18,13 @@ const AGENTS_PER_USER = 5;
 
 export default function MyAgents() {
   const notify = useToast();
-  // null while loading.
-  const [agents, setAgents] = useState<AgentSummary[] | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  async function load() {
-    setFailed(false);
-    setAgents(null);
-    try {
-      setAgents((await api<List<AgentSummary>>("/api/agents")).items);
-    } catch (error) {
-      setFailed(true);
-      notify(describeError(error, "Couldn’t load your agents."));
-    }
-  }
+  const queryClient = useQueryClient();
+  const { data: agents, error, refetch } = useQuery(queries.agents());
+  const failed = loadFailure(error, agents) !== null;
 
   useEffect(() => {
-    load();
-  }, []);
+    if (failed) notify(describeError(error, "Couldn’t load your agents."));
+  }, [failed]);
 
   return <>
     <div className="page-scroll"><div className="agents">
@@ -42,8 +33,8 @@ export default function MyAgents() {
         <p>Practice partners Backstage made for you{agents && agents.length > 0 && <> · {agents.length} of {AGENTS_PER_USER}</>}</p>
       </div>
 
-      {failed && <p className="load-error" role="alert">Couldn’t load your agents. <button onClick={load}>Try again</button></p>}
-      {agents === null && !failed && <div className="agent-grid" role="status" aria-label="Loading agents"><Skeleton className="skeleton-card" /><Skeleton className="skeleton-card" /></div>}
+      {failed && <p className="load-error" role="alert">Couldn’t load your agents. <button onClick={() => refetch()}>Try again</button></p>}
+      {!agents && !failed && <div className="agent-grid" role="status" aria-label="Loading agents"><Skeleton className="skeleton-card" /><Skeleton className="skeleton-card" /></div>}
       {agents?.length === 0 && <div className="empty-state">
         <BackstageAvatar size={96} />
         <h2>No agents yet</h2>
@@ -51,7 +42,7 @@ export default function MyAgents() {
         <Link className="button-quiet" href="/">Go to the assistant <ArrowUpRight size={15} /></Link>
       </div>}
 
-      {agents && agents.length > 0 && <ul className="agent-grid">{agents.map((agent) => <li key={agent.id}><Link className="agent-card" href={`/agents/${agent.id}`}>
+      {agents && agents.length > 0 && <ul className="agent-grid">{agents.map((agent) => <li key={agent.id}><Link className="agent-card" href={`/agents/${agent.id}`} onMouseEnter={() => preloadAgent(queryClient, agent.id)}>
           <span className={`difficulty difficulty-${agent.difficulty}`}>{agent.difficulty}</span>
           <div className="agent-card-face"><AgentAvatar name={agent.name} avatar={agent.avatar} size={112} /></div>
           <h2 dir="auto">{agent.name}</h2>

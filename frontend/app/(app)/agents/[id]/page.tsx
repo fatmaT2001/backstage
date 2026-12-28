@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Mic, Trash2 } from "lucide-react";
-import { api, ApiError, describeError, type AgentDetails, type TrainingSession } from "@/lib/api";
+import { api, describeError, type TrainingSession } from "@/lib/api";
 import { demoMode } from "@/lib/demo";
+import { loadFailure, preloadSession, queries, removeAgent, sessionsChanged } from "@/lib/queries";
 import { reportPending, SESSIONS_PER_AGENT, sessionScore } from "@/lib/sessions";
 import { dayLabel, durationLabel } from "@/lib/time";
 import { AgentAvatar } from "../../../agent-avatar";
@@ -21,34 +23,22 @@ export default function AgentPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const notify = useToast();
-  // null while loading.
-  const [agent, setAgent] = useState<AgentDetails | null>(null);
-  const [failed, setFailed] = useState<"missing" | "error" | null>(null);
+  const queryClient = useQueryClient();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState<"start" | "end" | "delete" | null>(null);
   // The session whose call is on screen.
   const [call, setCall] = useState<TrainingSession | null>(null);
   const [voice, setVoice] = useState<VoiceConnection | null>(null);
 
-  async function load() {
-    setFailed(null);
-    try {
-      setAgent(await api<AgentDetails>(`/api/agents/${id}`));
-    } catch (error) {
-      setFailed(error instanceof ApiError && error.status === 404 ? "missing" : "error");
-    }
-  }
-
-  useEffect(() => {
-    load();
-  }, [id]);
+  // Off during a delete, so this page doesn't ask for the agent it just removed.
+  const { data: agent, error, dataUpdatedAt, refetch } = useQuery({ ...queries.agent(id), enabled: busy !== "delete" });
+  const failed = loadFailure(error, agent);
 
   const sessions = agent?.sessions ?? [];
-  const waitingForReport = sessions.some(reportPending);
+  const waitingForReport = sessions.some((session) => reportPending(session, dataUpdatedAt));
   useEffect(() => {
     if (!waitingForReport) return;
-    const timer = setInterval(load, 4000);
-    return () => clearInterval(timer);
+    return () => void sessionsChanged(queryClient);
   }, [waitingForReport, id]);
 
   async function startSession() {
@@ -61,9 +51,10 @@ export default function AgentPage() {
       const started = await api<TrainingSession & { voice?: VoiceConnection }>(`/api/agents/${id}/sessions`, { method: "POST" });
       setVoice(started.voice ?? null);
       setCall(started);
+      void queryClient.invalidateQueries({ queryKey: ["agents"], refetchType: "none" });
     } catch (error) {
       notify(describeError(error, "Couldn’t start the session."));
-      await load();
+      await sessionsChanged(queryClient);
     } finally {
       setBusy(null);
     }
@@ -81,13 +72,14 @@ export default function AgentPage() {
       setVoice(null);
       setBusy(null);
     }
-    await load();
+    await sessionsChanged(queryClient);
   }
 
   async function deleteAgent() {
     setBusy("delete");
     try {
       await api(`/api/agents/${id}`, { method: "DELETE" });
+      removeAgent(queryClient, id);
       router.push("/agents");
     } catch (error) {
       notify(describeError(error, "Couldn’t delete the agent."));
@@ -102,8 +94,8 @@ export default function AgentPage() {
     <PageTitle back="/agents"><nav className="breadcrumb" aria-label="Breadcrumb"><Link href="/agents">My Agents</Link><ChevronRight size={14} aria-hidden="true" />{agent ? <span dir="auto" aria-current="page">{agent.name}</span> : failed ? null : <Skeleton className="skeleton-title" />}</nav></PageTitle>
     <div className="page-scroll"><div className="agent-details">
       {failed === "missing" && <p className="load-error" role="alert">This agent isn’t here anymore. <Link href="/agents">Back to My Agents</Link></p>}
-      {failed === "error" && <p className="load-error" role="alert">Couldn’t load this agent. <button onClick={load}>Try again</button></p>}
-      {!failed && agent === null && <div role="status" aria-label="Loading agent"><Skeleton className="skeleton-hero" /><Skeleton className="skeleton-panel" /></div>}
+      {failed === "error" && <p className="load-error" role="alert">Couldn’t load this agent. <button onClick={() => refetch()}>Try again</button></p>}
+      {!failed && !agent && <div role="status" aria-label="Loading agent"><Skeleton className="skeleton-hero" /><Skeleton className="skeleton-panel" /></div>}
 
       {!failed && agent && <>
         <section className="agent-hero">
@@ -135,12 +127,12 @@ export default function AgentPage() {
           <section className="agent-sessions">
             <div className="sessions-heading"><h2>Sessions</h2><span>{sessions.length} of {SESSIONS_PER_AGENT}</span></div>
             {sessions.length === 0 ? <p className="empty-note">Your sessions with {agent.name} will show up here.</p>
-              : <ul className="session-list">{sessions.map((session) => <li key={session.id}><Link className="session-row" href={`/sessions/${session.id}`}>
+              : <ul className="session-list">{sessions.map((session) => <li key={session.id}><Link className="session-row" href={`/sessions/${session.id}`} onMouseEnter={() => preloadSession(queryClient, session.id)}>
                   <span className="session-row-copy">
                     <span className="session-row-title" dir="auto">{session.title}</span>
                     <span className="session-row-when">{dayLabel(session.started_at)}{session.duration_seconds !== null && ` · ${durationLabel(session.duration_seconds)}`}</span>
                   </span>
-                  {session.overall_score !== null ? <span className="session-row-score">{session.overall_score}</span> : <span className="session-row-status">{sessionScore(session)}</span>}
+                  {session.overall_score !== null ? <span className="session-row-score">{session.overall_score}</span> : <span className="session-row-status">{sessionScore(session, dataUpdatedAt)}</span>}
                   <ChevronRight size={16} aria-hidden="true" />
                 </Link></li>)}</ul>}
           </section>
