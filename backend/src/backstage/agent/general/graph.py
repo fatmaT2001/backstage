@@ -113,6 +113,7 @@ async def generate_title(turns: Sequence[tuple[str, str]]) -> str:
     transcript = "\n".join(f"{role}: {text}" for role, text in turns[:30])
     response = await with_backup(TITLES_AND_SUMMARIES).ainvoke(
         "Write a short title, at most six words, for this conversation. "
-        f"Reply with the title only, without quotes.\n\n{transcript}"
+        f"Reply with the title only, without quotes.\n\n{transcript}",
+        {"run_name": "title"},
     )
     return response.text.strip().strip('"')[:160] or "New conversation"

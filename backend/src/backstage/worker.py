@@ -4,14 +4,13 @@ from functools import cache
 from multiprocessing.util import Finalize
 
 from livekit.agents import AgentServer, AgentSession, JobContext, JobProcess, cli, room_io
-from livekit.agents.telemetry import set_tracer_provider
 from livekit.plugins import krisp, silero
 
 from backstage.agent.general.assistant import build_session as general_session
 from backstage.agent.role_playing.assistant import build_session as role_playing_session
 from backstage.config import settings
 from backstage.llms import CHAT, load_model
-from backstage.telemetry import start_tracing
+from backstage.telemetry import flush_langsmith
 from backstage.voice import AGENT_NAME, VoiceJob
 
 # Register each voice pipeline here when ready. Never substitute a different agent.
@@ -20,11 +19,18 @@ SESSION_BUILDERS = {"general": general_session, "role_playing": role_playing_ses
 
 @cache
 def trace_calls() -> None:
-    """Cached because on Windows every job runs in the same process."""
-    provider = start_tracing("backstage-voice")
-    if provider:
-        set_tracer_provider(provider, allow_pii=False)
-        Finalize(None, provider.shutdown, exitpriority=0)
+    """Sends calls to LangSmith, with their text and without audio. Cached because on Windows
+    every job runs in the same process."""
+    if settings.langsmith_api_key:
+        from langsmith.integrations.livekit import configure_livekit
+
+        tracer = configure_livekit(
+            api_key=settings.langsmith_api_key,
+            project=settings.langsmith_project,
+            recording_mode="none",
+        )
+        Finalize(None, tracer.shutdown, exitpriority=0)
+        Finalize(None, flush_langsmith, exitpriority=0)
 
 
 def prewarm(proc: JobProcess) -> None:
