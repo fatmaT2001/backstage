@@ -12,11 +12,13 @@ from backstage.api.common import (
     error_responses,
     not_found,
 )
-from backstage.data.models import Avatar, Difficulty
+from backstage.data.models import Avatar, Difficulty, SessionStatus
 from backstage.data.repositories.training_agents import TrainingAgentRepository
+from backstage.data.repositories.training_sessions import TrainingSessionRepository
 
 router = APIRouter(tags=["agents"])
 training_agent_repository = TrainingAgentRepository()
+training_session_repository = TrainingSessionRepository()
 
 
 class TrainingObjective(ResponseModel):
@@ -37,25 +39,57 @@ class AgentResponse(ResponseModel):
     updated_at: datetime
 
 
+class AgentSummary(ResponseModel):
+    id: UUID
+    name: str
+    role: str
+    scenario: str
+    difficulty: Difficulty
+    avatar: Avatar | None
+    session_count: int
+    # None until a session gets a score.
+    best_score: int | None
+
+
 class AgentList(ResponseModel):
-    items: list[AgentResponse]
+    items: list[AgentSummary]
+
+
+class SessionSummary(ResponseModel):
+    id: UUID
+    title: str
+    status: SessionStatus
+    started_at: datetime
+    ended_at: datetime | None
+    duration_seconds: int | None
+    has_report: bool
+    # None without a report, or when it scored no objective.
+    overall_score: int | None
+
+
+class AgentDetails(AgentResponse):
+    # Newest first.
+    sessions: list[SessionSummary]
 
 
 @router.get("/api/agents", responses=error_responses(401))
 async def list_agents(user_id: CurrentUser, session: DatabaseSession) -> AgentList:
-    """The user's training agents, oldest first."""
-    agents = await training_agent_repository.list_for_user(session, user_id)
+    """The user's training agents, oldest first, each with its session count and best score."""
+    agents = await training_agent_repository.list_with_progress(session, user_id)
     return AgentList.model_validate({"items": agents})
 
 
 @router.get("/api/agents/{agent_id}", responses=error_responses(401, 404, 422))
-async def get_agent(
-    agent_id: UUID, user_id: CurrentUser, session: DatabaseSession
-) -> AgentResponse:
+async def get_agent(agent_id: UUID, user_id: CurrentUser, session: DatabaseSession) -> AgentDetails:
+    """The agent with its sessions. Each session's report comes with the session itself."""
     agent = await training_agent_repository.get_owned(session, agent_id, user_id)
     if agent is None:
         raise not_found("Agent")
-    return AgentResponse.model_validate(agent)
+    sessions = await training_session_repository.list_summaries(session, agent)
+    return AgentDetails(
+        **AgentResponse.model_validate(agent).model_dump(),
+        sessions=[SessionSummary.model_validate(row) for row in sessions],
+    )
 
 
 @router.delete(

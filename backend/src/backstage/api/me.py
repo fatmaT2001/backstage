@@ -1,4 +1,4 @@
-"""The signed-in user's profile and long-term memory."""
+"""The signed-in user's profile, long-term memory and conversations."""
 
 from datetime import datetime
 from uuid import UUID
@@ -12,10 +12,13 @@ from backstage.api.common import (
     error_responses,
     not_found,
 )
+from backstage.api.conversations import ConversationResponse
+from backstage.data.repositories.conversations import ConversationRepository
 from backstage.data.repositories.users import UserRepository
 
 router = APIRouter(tags=["me"])
 user_repository = UserRepository()
+conversation_repository = ConversationRepository()
 
 
 class UserResponse(ResponseModel):
@@ -27,12 +30,22 @@ class UserResponse(ResponseModel):
     updated_at: datetime
 
 
+class MeResponse(UserResponse):
+    # General ones, newest first. Training transcripts are not listed.
+    conversations: list[ConversationResponse]
+
+
 @router.get("/api/me", responses=error_responses(401, 404))
-async def get_me(user_id: CurrentUser, session: DatabaseSession) -> UserResponse:
+async def get_me(user_id: CurrentUser, session: DatabaseSession) -> MeResponse:
+    """The profile and conversations, which every page shows."""
     user = await user_repository.get_by_id(session, user_id)
     if user is None:
         raise not_found("Profile")
-    return UserResponse.model_validate(user)
+    conversations = await conversation_repository.list_general(session, user_id)
+    return MeResponse(
+        **UserResponse.model_validate(user).model_dump(),
+        conversations=[ConversationResponse.model_validate(row) for row in conversations],
+    )
 
 
 @router.delete(

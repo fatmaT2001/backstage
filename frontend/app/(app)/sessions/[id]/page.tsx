@@ -4,7 +4,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowUp, Check, ChevronRight } from "lucide-react";
-import { api, ApiError, type Agent, type List, type Message, type TrainingSession } from "@/lib/api";
+import { api, ApiError, type SessionDetails } from "@/lib/api";
 import { reportPending, sessionScore } from "@/lib/sessions";
 import { dayLabel, durationLabel } from "@/lib/time";
 import { AgentAvatar } from "../../../agent-avatar";
@@ -14,35 +14,19 @@ import { Transcript } from "../../../transcript";
 
 type Tab = "report" | "transcript";
 
-export default function SessionDetails() {
+export default function SessionPage() {
   const { id } = useParams<{ id: string }>();
   // null while loading.
-  const [session, setSession] = useState<TrainingSession | null>(null);
-  const [agent, setAgent] = useState<Agent | null>(null);
+  const [session, setSession] = useState<SessionDetails | null>(null);
   const [failed, setFailed] = useState<"missing" | "error" | null>(null);
-  const [messages, setMessages] = useState<Message[] | null>(null);
-  const [transcriptFailed, setTranscriptFailed] = useState(false);
   const [tab, setTab] = useState<Tab>("report");
 
   async function load() {
     setFailed(null);
     try {
-      const loaded = await api<TrainingSession>(`/api/sessions/${id}`);
-      setSession(loaded);
-      loadTranscript(loaded.conversation_id);
-      setAgent(await api<Agent>(`/api/agents/${loaded.agent_id}`));
+      setSession(await api<SessionDetails>(`/api/sessions/${id}`));
     } catch (error) {
       setFailed(error instanceof ApiError && error.status === 404 ? "missing" : "error");
-    }
-  }
-
-  async function loadTranscript(conversationId: string) {
-    setTranscriptFailed(false);
-    setMessages(null);
-    try {
-      setMessages((await api<List<Message>>(`/api/conversations/${conversationId}/messages`)).items);
-    } catch {
-      setTranscriptFailed(true);
     }
   }
 
@@ -55,7 +39,7 @@ export default function SessionDetails() {
     if (!waitingForReport) return;
     const timer = setInterval(async () => {
       try {
-        setSession(await api<TrainingSession>(`/api/sessions/${id}`));
+        setSession(await api<SessionDetails>(`/api/sessions/${id}`));
       } catch {}
     }, 4000);
     return () => clearInterval(timer);
@@ -68,6 +52,7 @@ export default function SessionDetails() {
     document.getElementById(`tab-${next}`)?.focus();
   }
 
+  const agent = session?.agent ?? null;
   const report = session?.report ?? null;
 
   return <>
@@ -78,7 +63,7 @@ export default function SessionDetails() {
     <div className="page-scroll"><div className="session-details">
       {failed === "missing" && <p className="load-error" role="alert">This session isn’t here anymore. <Link href="/agents">Back to My Agents</Link></p>}
       {failed === "error" && <p className="load-error" role="alert">Couldn’t load this session. <button onClick={load}>Try again</button></p>}
-      {!failed && (session === null || agent === null) && <div role="status" aria-label="Loading session"><Skeleton className="skeleton-line skeleton-line-short" /><Skeleton className="skeleton-heading" /><Skeleton className="skeleton-panel" /></div>}
+      {!failed && session === null && <div role="status" aria-label="Loading session"><Skeleton className="skeleton-line skeleton-line-short" /><Skeleton className="skeleton-heading" /><Skeleton className="skeleton-panel" /></div>}
 
       {!failed && session && agent && <>
         <div className="session-heading">
@@ -120,10 +105,8 @@ export default function SessionDetails() {
               </section>}
             </div>)}
 
-          {tab === "transcript" && (transcriptFailed ? <p className="load-error" role="alert">Couldn’t load the transcript. <button onClick={() => loadTranscript(session.conversation_id)}>Try again</button></p>
-            : messages === null ? <div role="status" aria-label="Loading transcript"><Skeleton className="skeleton-assistant" /><Skeleton className="skeleton-user" /></div>
-            : messages.length === 0 ? <p className="empty-note">Nothing was said in this session.</p>
-            : <Transcript messages={messages} speaker={agent.name} avatar={<AgentAvatar name={agent.name} avatar={agent.avatar} size={30} />} />)}
+          {tab === "transcript" && (session.messages.length === 0 ? <p className="empty-note">Nothing was said in this session.</p>
+            : <Transcript messages={session.messages} speaker={agent.name} avatar={<AgentAvatar name={agent.name} avatar={agent.avatar} size={30} />} />)}
         </section>
       </>}
     </div></div>

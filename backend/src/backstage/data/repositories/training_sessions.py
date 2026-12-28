@@ -1,7 +1,7 @@
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import Case, Select, case, exists, func, select, update
+from sqlalchemy import Case, Row, Select, case, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backstage.data.models import (
@@ -58,16 +58,25 @@ class TrainingSessionRepository:
         )
         await session.commit()
 
-    async def list_for_agent(
-        self, session: AsyncSession, agent: TrainingAgent
-    ) -> list[TrainingSession]:
+    async def list_summaries(self, session: AsyncSession, agent: TrainingAgent) -> list[Row]:
+        """The agent's sessions as its page lists them, newest first: the score, not the report."""
         await self.close_expired(session, agent.user_id)
-        result = await session.scalars(
-            select(TrainingSession)
+        rows = await session.execute(
+            select(
+                TrainingSession.id,
+                Conversation.title,
+                TrainingSession.status,
+                TrainingSession.started_at,
+                TrainingSession.ended_at,
+                TrainingSession.duration_seconds,
+                TrainingSession.report.is_not(None).label("has_report"),
+                TrainingSession.report["overall_score"].as_integer().label("overall_score"),
+            )
+            .join(Conversation, Conversation.id == TrainingSession.conversation_id)
             .where(TrainingSession.agent_id == agent.id)
             .order_by(TrainingSession.started_at.desc(), TrainingSession.id.desc())
         )
-        return list(result)
+        return list(rows)
 
     async def list_for_user(
         self,
@@ -92,11 +101,15 @@ class TrainingSessionRepository:
         )
         return list(rows)
 
-    async def get_owned(
+    async def get_with_agent(
         self, session: AsyncSession, training_session_id: UUID, user_id: UUID
-    ) -> TrainingSession | None:
+    ) -> tuple[TrainingSession, TrainingAgent] | None:
         await self.close_expired(session, user_id)
-        return await session.scalar(owned_session_query(training_session_id, user_id))
+        rows = await session.execute(
+            owned_session_query(training_session_id, user_id).add_columns(TrainingAgent)
+        )
+        row = rows.one_or_none()
+        return (row[0], row[1]) if row else None
 
     async def get_for_conversation(
         self, session: AsyncSession, conversation_id: UUID, user_id: UUID

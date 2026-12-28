@@ -52,9 +52,6 @@ class TrainingSession(Base):
     duration_seconds: Mapped[int | None] = mapped_column(
         Integer, Computed("floor(extract(epoch from ended_at - started_at))::integer")
     )
-    # {"summary", "training_objectives": [{"title", "score", "what_worked", "what_to_improve",
-    # "you_said", "try_instead"}], "recommendations", "overall_score"}. A null score means the
-    # objective was not assessed.
     report: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
 
     conversation: Mapped["Conversation"] = relationship(lazy="joined", innerjoin=True)
@@ -62,3 +59,11 @@ class TrainingSession(Base):
     @property
     def title(self) -> str:
         return self.conversation.title
+
+    @property
+    def has_report(self) -> bool:
+        return self.report is not None
+
+    @property
+    def overall_score(self) -> int | None:
+        return self.report["overall_score"] if self.report else None

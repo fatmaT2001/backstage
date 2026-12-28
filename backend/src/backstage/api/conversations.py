@@ -11,6 +11,7 @@ from fastapi import APIRouter, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from backstage.api.agents import AgentResponse
 from backstage.api.common import (
     CurrentUser,
     DatabaseSession,
@@ -22,6 +23,7 @@ from backstage.config import settings
 from backstage.data.models import ConversationType, MessageModality, MessageRole
 from backstage.data.repositories.conversations import ConversationRepository
 from backstage.data.repositories.messages import MessageRepository
+from backstage.data.repositories.training_agents import TrainingAgentRepository
 from backstage.data.session import SessionFactory
 from backstage.errors import ApiError, ErrorCode, Failure, failure_of
 from backstage.schemas import AgentCard
@@ -31,6 +33,7 @@ logger = logging.getLogger("backstage")
 router = APIRouter(tags=["conversations"])
 conversation_repository = ConversationRepository()
 message_repository = MessageRepository()
+training_agent_repository = TrainingAgentRepository()
 
 HEARTBEAT_EVERY = 5
 
@@ -80,10 +83,6 @@ class ConversationResponse(ResponseModel):
     updated_at: datetime
 
 
-class ConversationList(ResponseModel):
-    items: list[ConversationResponse]
-
-
 class MessageResponse(ResponseModel):
     id: UUID
     conversation_id: UUID
@@ -108,13 +107,8 @@ class MessageResponse(ResponseModel):
 
 class MessageList(ResponseModel):
     items: list[MessageResponse]
-
-
-@router.get("/api/conversations", responses=error_responses(401))
-async def list_conversations(user_id: CurrentUser, session: DatabaseSession) -> ConversationList:
-    """The user's general conversations, newest first. Training transcripts are not listed."""
-    conversations = await conversation_repository.list_general(session, user_id)
-    return ConversationList.model_validate({"items": conversations})
+    # The agent the newest card is about, as it is now. None when there is none, or it is deleted.
+    partner: AgentResponse | None
 
 
 @router.post(
@@ -150,11 +144,16 @@ async def delete_conversation(
 async def list_messages(
     conversation_id: UUID, user_id: CurrentUser, session: DatabaseSession
 ) -> MessageList:
-    """A general conversation's messages or a training transcript, oldest first."""
+    """The conversation's messages, oldest first, with the agent its page shows beside them."""
     messages = await message_repository.list_for_conversation(session, conversation_id, user_id)
     if messages is None:
         raise not_found("Conversation")
-    return MessageList.model_validate({"items": messages})
+    items = [MessageResponse.model_validate(message) for message in messages]
+    newest = next((item.cards[-1] for item in reversed(items) if item.cards), None)
+    partner = None
+    if newest and newest.status != "deleted":
+        partner = await training_agent_repository.get_owned(session, newest.agent_id, user_id)
+    return MessageList(items=items, partner=partner)
 
 
 @router.post(

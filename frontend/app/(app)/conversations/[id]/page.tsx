@@ -5,7 +5,7 @@ import { LiveKitRoom, RoomAudioRenderer } from "@livekit/components-react";
 import { Room } from "livekit-client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { api, ApiError, describeError, streamEvents, type Agent, type AgentCard, type Conversation, type List, type Message } from "@/lib/api";
+import { api, ApiError, describeError, streamEvents, type Agent, type AgentCard, type Conversation, type Message, type MessageList } from "@/lib/api";
 import { toolStatus } from "@/lib/tool-status";
 import { AgentPanel } from "../../../agent-panel";
 import { PageTitle, useShell, type FirstTurn } from "../../../app-shell";
@@ -54,10 +54,10 @@ function Thread({ id }: { id: string }) {
     const version = ++opening.current;
     setFailed(null);
     try {
-      const loaded = await api<List<Message>>(`/api/conversations/${id}/messages`);
+      const loaded = await api<MessageList>(`/api/conversations/${id}/messages`);
       if (version !== opening.current) return;
       setMessages(loaded.items);
-      void showNewestPartner(loaded.items);
+      showNewestPartner(loaded.items, loaded.partner);
       const first = takeFirstTurn(id);
       if (first) void submit(first);
     } catch (error) {
@@ -73,17 +73,10 @@ function Thread({ id }: { id: string }) {
     };
   }, [id]);
 
-  /** The conversation's newest partner as it is now: it may have changed or gone since. */
-  async function showNewestPartner(saved: Message[]) {
+  /** The conversation's newest partner as it is now: it may have changed or gone since its card. */
+  function showNewestPartner(saved: Message[], partner: Agent | null) {
     const newest = saved.flatMap((message) => message.cards ?? []).at(-1);
-    if (!newest || newest.status === "deleted") return;
-    setPanel(newest);
-    try {
-      const agent = await api<Agent>(`/api/agents/${newest.agent_id}`);
-      setPanel((current) => (current?.agent_id === newest.agent_id ? { ...current, ...agent } : current));
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) setPanel((current) => (current?.agent_id === newest.agent_id ? null : current));
-    }
+    if (newest && partner) setPanel({ ...newest, ...partner });
   }
 
   /** A card a tool just answered with. A deleted partner leaves the panel if it is there. */
@@ -186,7 +179,7 @@ function Thread({ id }: { id: string }) {
   /** Swaps the shown messages for their saved copies in place, then updates the title. */
   async function syncSaved() {
     try {
-      const saved = await api<List<Message>>(`/api/conversations/${id}/messages`);
+      const saved = await api<MessageList>(`/api/conversations/${id}/messages`);
       setMessages((items) => saved.items.map((message, index) => ({ ...message, key: items?.[index]?.key ?? message.id })));
       await refreshTitle(saved.items.length);
     } catch (error) {

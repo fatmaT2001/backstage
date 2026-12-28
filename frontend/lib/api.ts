@@ -3,17 +3,27 @@ import { demoFetch, demoMode } from "@/lib/demo";
 
 // The shapes the API returns; see /api/docs.
 export type Profile = { id: string; name: string | null; email: string | null; long_term_memory: string; created_at: string; updated_at: string };
+// What /api/me returns: every page shows both.
+export type Me = Profile & { conversations: Conversation[] };
 export type Conversation = { id: string; type: "general" | "role_playing"; title: string; created_at: string; updated_at: string };
 export type Avatar = "mona" | "layla" | "nour" | "huda" | "tarek" | "yousef" | "omar" | "adam";
 // A partner a tool created, updated or deleted, as its answer carried it.
 export type AgentCard = { status: "created" | "updated" | "deleted"; agent_id: string; name: string; role: string; persona: string; scenario: string; difficulty: "easy" | "medium" | "hard"; avatar: Avatar | null; language: string; training_objectives: { title: string }[] };
 export type Message = { id: string; conversation_id: string; role: "user" | "assistant"; content: string; modality: "voice" | "text"; created_at: string; cards?: AgentCard[]; key?: string };
 export type Agent = { id: string; name: string; role: string; persona: string; scenario: string; difficulty: "easy" | "medium" | "hard"; avatar: Avatar | null; training_objectives: { title: string }[]; language: string; created_at: string; updated_at: string };
+// An agent as the list shows it.
+export type AgentSummary = Pick<Agent, "id" | "name" | "role" | "scenario" | "difficulty" | "avatar"> & { session_count: number; best_score: number | null };
 // A null score means the session gave no chance to show that objective. you_said and try_instead come as a pair.
 export type Assessment = { title: string; score: number | null; what_worked: string | null; what_to_improve: string | null; you_said: string | null; try_instead: string | null };
 export type Report = { summary: string; training_objectives: Assessment[]; recommendations: string[]; overall_score: number | null };
-export type TrainingSession = { id: string; agent_id: string; conversation_id: string; title: string; status: "active" | "completed" | "abandoned"; started_at: string; ended_at: string | null; duration_seconds: number | null; report: Report | null };
+// A session as its agent's page lists it.
+export type SessionSummary = { id: string; title: string; status: "active" | "completed" | "abandoned"; started_at: string; ended_at: string | null; duration_seconds: number | null; has_report: boolean; overall_score: number | null };
+export type TrainingSession = SessionSummary & { agent_id: string; conversation_id: string; report: Report | null };
+export type AgentDetails = Agent & { sessions: SessionSummary[] };
+export type SessionDetails = TrainingSession & { agent: Pick<Agent, "id" | "name" | "avatar">; messages: Message[] };
 export type List<T> = { items: T[] };
+// `partner` is the agent the newest card is about, as it is now.
+export type MessageList = List<Message> & { partner: Agent | null };
 
 // The same codes as `ErrorCode` in backend/src/backstage/errors.py.
 export type ErrorCode = "UNAUTHORIZED" | "NOT_FOUND" | "BAD_REQUEST" | "VALIDATION_ERROR" | "SESSION_LIMIT_REACHED" | "AGENT_NOT_READY" | "CONVERSATION_EMPTY" | "INTERNAL_ERROR";

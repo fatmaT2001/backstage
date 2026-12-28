@@ -1,10 +1,10 @@
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import Row, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backstage.data.models import TrainingAgent
+from backstage.data.models import TrainingAgent, TrainingSession
 
 
 class TrainingAgentRepository:
@@ -15,6 +15,26 @@ class TrainingAgentRepository:
             .order_by(TrainingAgent.created_at.asc(), TrainingAgent.id.asc())
         )
         return list(result)
+
+    async def list_with_progress(self, session: AsyncSession, user_id: UUID) -> list[Row]:
+        """What the agents list shows: each agent with its number of sessions and best score."""
+        rows = await session.execute(
+            select(
+                TrainingAgent.id,
+                TrainingAgent.name,
+                TrainingAgent.role,
+                TrainingAgent.scenario,
+                TrainingAgent.difficulty,
+                TrainingAgent.avatar,
+                func.count(TrainingSession.id).label("session_count"),
+                func.max(TrainingSession.report["overall_score"].as_integer()).label("best_score"),
+            )
+            .outerjoin(TrainingSession, TrainingSession.agent_id == TrainingAgent.id)
+            .where(TrainingAgent.user_id == user_id)
+            .group_by(TrainingAgent.id)
+            .order_by(TrainingAgent.created_at.asc(), TrainingAgent.id.asc())
+        )
+        return list(rows)
 
     async def create(
         self, session: AsyncSession, user_id: UUID, fields: dict

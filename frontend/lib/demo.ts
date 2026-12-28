@@ -1,9 +1,10 @@
-import type { Agent, Conversation, Message, Profile, TrainingSession } from "@/lib/api";
+import type { Agent, AgentDetails, AgentSummary, Conversation, Me, Message, MessageList, Profile, SessionDetails, TrainingSession } from "@/lib/api";
 
 // Sample data in place of the API, to look at the pages locally. A production build never turns it on.
 export const demoMode = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
-type DemoData = { profile: Profile; conversations: Conversation[]; messages: Message[]; agents: Agent[]; sessions: TrainingSession[] };
+type StoredSession = Omit<TrainingSession, "has_report" | "overall_score">;
+type DemoData = { profile: Profile; conversations: Conversation[]; messages: Message[]; agents: Agent[]; sessions: StoredSession[] };
 
 const STORAGE_KEY = "backstage.demo";
 const MINUTE = 60 * 1000;
@@ -21,7 +22,7 @@ function sampleSession(agent: Agent, number: number, startedAt: string, minutes:
   const title = `Session ${String(number).padStart(2, "0")}`;
   const start = new Date(startedAt).getTime();
   const conversation: Conversation = { id: crypto.randomUUID(), type: "role_playing", title, created_at: startedAt, updated_at: startedAt };
-  const session: TrainingSession = {
+  const session: StoredSession = {
     id: crypto.randomUUID(),
     agent_id: agent.id,
     conversation_id: conversation.id,
@@ -131,7 +132,7 @@ function sampleData(): DemoData {
       overall_score: 70 + number * 4,
     }, [["user", "I want to talk about the last two deadlines."], ["assistant", "Okay… is something wrong?"]]));
   }
-  const sessions: TrainingSession[] = [];
+  const sessions: StoredSession[] = [];
   for (const sample of samples) {
     conversations.push(sample.conversation);
     sessions.push(sample.session);
@@ -170,6 +171,10 @@ function newestFirst(first: string, second: string) {
   return new Date(second).getTime() - new Date(first).getTime();
 }
 
+function withScore(session: StoredSession): TrainingSession {
+  return { ...session, has_report: session.report !== null, overall_score: session.report?.overall_score ?? null };
+}
+
 /** Answers an API request from sample data kept in this tab, as the API would. */
 export async function demoFetch(path: string, init: RequestInit): Promise<Response> {
   // Long enough to see the loading state.
@@ -185,16 +190,16 @@ function demoAnswer(data: DemoData, method: string, [resource, id, child]: strin
   const now = new Date().toISOString();
   const notFound = refusal(404, "NOT_FOUND", "Not found.");
 
-  if (resource === "me" && !id && method === "GET") return answer(200, data.profile);
+  if (resource === "me" && !id && method === "GET") {
+    const general = data.conversations.filter((conversation) => conversation.type === "general");
+    const me: Me = { ...data.profile, conversations: general.sort((first, second) => newestFirst(first.updated_at, second.updated_at)) };
+    return answer(200, me);
+  }
   if (resource === "me" && id === "memory" && method === "DELETE") {
     data.profile.long_term_memory = "";
     return answer(204);
   }
 
-  if (resource === "conversations" && !id && method === "GET") {
-    const general = data.conversations.filter((conversation) => conversation.type === "general");
-    return answer(200, { items: general.sort((first, second) => newestFirst(first.updated_at, second.updated_at)) });
-  }
   if (resource === "conversations" && !id && method === "POST") {
     const title = JSON.parse(String(body ?? "{}")).title ?? "New conversation";
     const conversation: Conversation = { id: crypto.randomUUID(), type: "general", title, created_at: now, updated_at: now };
@@ -205,7 +210,10 @@ function demoAnswer(data: DemoData, method: string, [resource, id, child]: strin
     const conversation = data.conversations.find((item) => item.id === id);
     if (!conversation) return notFound;
     if (child === "messages" && method === "GET") {
-      return answer(200, { items: data.messages.filter((message) => message.conversation_id === id) });
+      const items = data.messages.filter((message) => message.conversation_id === id);
+      const newest = items.flatMap((message) => message.cards ?? []).at(-1);
+      const list: MessageList = { items, partner: data.agents.find((agent) => agent.id === newest?.agent_id) ?? null };
+      return answer(200, list);
     }
     if (conversation.type !== "general") return notFound;
     if (!child && method === "DELETE") {
@@ -216,12 +224,23 @@ function demoAnswer(data: DemoData, method: string, [resource, id, child]: strin
     if (child === "messages" || child === "voice") return refusal(501, "AGENT_NOT_READY", "The General Assistant can’t reply yet.");
   }
 
-  if (resource === "agents" && !id && method === "GET") return answer(200, { items: data.agents });
+  if (resource === "agents" && !id && method === "GET") {
+    const items: AgentSummary[] = data.agents.map((agent) => {
+      const sessions = data.sessions.filter((session) => session.agent_id === agent.id);
+      const scores = sessions.flatMap((session) => session.report?.overall_score ?? []);
+      return { ...agent, session_count: sessions.length, best_score: scores.length ? Math.max(...scores) : null };
+    });
+    return answer(200, { items });
+  }
   if (resource === "agents") {
     const agent = data.agents.find((item) => item.id === id);
     if (!agent) return notFound;
     const agentSessions = data.sessions.filter((session) => session.agent_id === id);
-    if (!child && method === "GET") return answer(200, agent);
+    if (!child && method === "GET") {
+      const sessions = agentSessions.sort((first, second) => newestFirst(first.started_at, second.started_at)).map(withScore);
+      const details: AgentDetails = { ...agent, sessions };
+      return answer(200, details);
+    }
     if (!child && method === "DELETE") {
       const transcripts = agentSessions.map((session) => session.conversation_id);
       data.agents = data.agents.filter((item) => item.id !== id);
@@ -230,24 +249,26 @@ function demoAnswer(data: DemoData, method: string, [resource, id, child]: strin
       data.messages = data.messages.filter((message) => !transcripts.includes(message.conversation_id));
       return answer(204);
     }
-    if (child === "sessions" && method === "GET") {
-      return answer(200, { items: agentSessions.sort((first, second) => newestFirst(first.started_at, second.started_at)) });
-    }
     if (child === "sessions" && method === "POST") {
       if (agentSessions.length >= 5) return refusal(409, "SESSION_LIMIT_REACHED", "This agent has used all five sessions.");
       const title = `Session ${String(agentSessions.length + 1).padStart(2, "0")}`;
       const conversation: Conversation = { id: crypto.randomUUID(), type: "role_playing", title, created_at: now, updated_at: now };
-      const session: TrainingSession = { id: crypto.randomUUID(), agent_id: agent.id, conversation_id: conversation.id, title, status: "active", started_at: now, ended_at: null, duration_seconds: null, report: null };
+      const session: StoredSession = { id: crypto.randomUUID(), agent_id: agent.id, conversation_id: conversation.id, title, status: "active", started_at: now, ended_at: null, duration_seconds: null, report: null };
       data.conversations.push(conversation);
       data.sessions.push(session);
-      return answer(201, session);
+      return answer(201, withScore(session));
     }
   }
 
   if (resource === "sessions") {
     const session = data.sessions.find((item) => item.id === id);
     if (!session) return notFound;
-    if (!child && method === "GET") return answer(200, session);
+    if (!child && method === "GET") {
+      const agent = data.agents.find((item) => item.id === session.agent_id)!;
+      const messages = data.messages.filter((message) => message.conversation_id === session.conversation_id);
+      const details: SessionDetails = { ...withScore(session), agent, messages };
+      return answer(200, details);
+    }
     if (child === "end" && method === "POST") {
       if (session.status === "active") {
         const ended = Math.min(Date.now(), new Date(session.started_at).getTime() + SESSION_LIMIT);
@@ -255,7 +276,7 @@ function demoAnswer(data: DemoData, method: string, [resource, id, child]: strin
         session.ended_at = new Date(ended).toISOString();
         session.duration_seconds = Math.floor((ended - new Date(session.started_at).getTime()) / 1000);
       }
-      return answer(200, session);
+      return answer(200, withScore(session));
     }
   }
 

@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronLeft, MessageCircle, PanelLeftClose, PanelLeftOpen, Plus, Trash2, Users, X } from "lucide-react";
-import { api, describeError, type Conversation, type List, type Profile } from "@/lib/api";
+import { api, describeError, type Conversation, type Me, type Profile } from "@/lib/api";
 import { demoMode } from "@/lib/demo";
 import { createClient } from "@/lib/supabase/client";
 import { currentTheme, saveTheme } from "@/lib/theme";
@@ -78,11 +78,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       setConversations(null);
     }
     try {
-      const [me, list] = await Promise.all([api<Profile>("/api/me"), api<List<Conversation>>("/api/conversations")]);
+      const me = await api<Me>("/api/me");
       if (version !== refreshVersion.current) return;
       setLoadFailed(false);
       setProfile(me);
-      setConversations(list.items);
+      setConversations(me.conversations);
     } catch (error) {
       if (version !== refreshVersion.current) return;
       if (!quiet) setLoadFailed(true);

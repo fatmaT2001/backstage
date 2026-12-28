@@ -1,11 +1,11 @@
-"""Training sessions: an agent's sessions, starting one with its call, and each session's report."""
+"""Training sessions: starting one with its call, ending it, and its report and transcript."""
 
-from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, status
 from pydantic import BaseModel
 
+from backstage.api.agents import SessionSummary
 from backstage.api.common import (
     CurrentUser,
     DatabaseSession,
@@ -13,8 +13,10 @@ from backstage.api.common import (
     error_responses,
     not_found,
 )
+from backstage.api.conversations import MessageResponse
 from backstage.config import settings
-from backstage.data.models import SessionStatus
+from backstage.data.models import Avatar
+from backstage.data.repositories.messages import MessageRepository
 from backstage.data.repositories.training_agents import TrainingAgentRepository
 from backstage.data.repositories.training_sessions import TrainingSessionRepository
 from backstage.errors import ApiError, ErrorCode
@@ -23,6 +25,7 @@ from backstage.voice import create_voice_token
 router = APIRouter(tags=["sessions"])
 training_agent_repository = TrainingAgentRepository()
 training_session_repository = TrainingSessionRepository()
+message_repository = MessageRepository()
 
 
 class ObjectiveAssessment(ResponseModel):
@@ -45,21 +48,23 @@ class Report(ResponseModel):
     overall_score: int | None
 
 
-class SessionResponse(ResponseModel):
-    id: UUID
+class SessionResponse(SessionSummary):
     agent_id: UUID
     conversation_id: UUID
-    title: str
-    status: SessionStatus
-    started_at: datetime
-    ended_at: datetime | None
-    duration_seconds: int | None
     # None until the Evaluation Agent writes it.
     report: Report | None
 
 
-class SessionList(ResponseModel):
-    items: list[SessionResponse]
+class SessionAgent(ResponseModel):
+    id: UUID
+    name: str
+    avatar: Avatar | None
+
+
+class SessionDetails(SessionResponse):
+    agent: SessionAgent
+    # The transcript, oldest first.
+    messages: list[MessageResponse]
 
 
 class VoiceConnection(BaseModel):
@@ -71,18 +76,6 @@ class StartedSession(SessionResponse):
     """A new session, with what the browser needs to join its call."""
 
     voice: VoiceConnection
-
-
-@router.get("/api/agents/{agent_id}/sessions", responses=error_responses(401, 404, 422))
-async def list_sessions(
-    agent_id: UUID, user_id: CurrentUser, session: DatabaseSession
-) -> SessionList:
-    """The agent's sessions, newest first."""
-    agent = await training_agent_repository.get_owned(session, agent_id, user_id)
-    if agent is None:
-        raise not_found("Agent")
-    training_sessions = await training_session_repository.list_for_agent(session, agent)
-    return SessionList.model_validate({"items": training_sessions})
 
 
 @router.post(
@@ -116,12 +109,18 @@ async def start_session(
 @router.get("/api/sessions/{session_id}", responses=error_responses(401, 404, 422))
 async def get_session(
     session_id: UUID, user_id: CurrentUser, session: DatabaseSession
-) -> SessionResponse:
-    """The session with its report. Its transcript is the messages of `conversation_id`."""
-    training_session = await training_session_repository.get_owned(session, session_id, user_id)
-    if training_session is None:
+) -> SessionDetails:
+    """The session with its report, agent and transcript."""
+    found = await training_session_repository.get_with_agent(session, session_id, user_id)
+    if found is None:
         raise not_found("Session")
-    return SessionResponse.model_validate(training_session)
+    training_session, agent = found
+    messages = await message_repository.list_after(session, training_session.conversation_id, None)
+    return SessionDetails(
+        **SessionResponse.model_validate(training_session).model_dump(),
+        agent=SessionAgent.model_validate(agent),
+        messages=[MessageResponse.model_validate(message) for message in messages],
+    )
 
 
 @router.post("/api/sessions/{session_id}/end", responses=error_responses(401, 404, 422))

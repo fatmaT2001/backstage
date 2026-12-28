@@ -114,6 +114,8 @@ def test_a_new_session_comes_with_its_role_playing_call(client, monkeypatch):
         started_at=datetime.now(UTC),
         ended_at=None,
         duration_seconds=None,
+        has_report=False,
+        overall_score=None,
         report=None,
     )
     monkeypatch.setattr(

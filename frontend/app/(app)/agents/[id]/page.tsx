@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ChevronRight, Mic, Trash2 } from "lucide-react";
-import { api, ApiError, describeError, type Agent, type List, type TrainingSession } from "@/lib/api";
+import { api, ApiError, describeError, type AgentDetails, type TrainingSession } from "@/lib/api";
 import { demoMode } from "@/lib/demo";
 import { reportPending, SESSIONS_PER_AGENT, sessionScore } from "@/lib/sessions";
 import { dayLabel, durationLabel } from "@/lib/time";
@@ -17,13 +17,12 @@ import { SessionDots } from "../../../session-dots";
 import { Skeleton } from "../../../skeleton";
 import { useToast } from "../../../toast";
 
-export default function AgentDetails() {
+export default function AgentPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const notify = useToast();
   // null while loading.
-  const [agent, setAgent] = useState<Agent | null>(null);
-  const [sessions, setSessions] = useState<TrainingSession[] | null>(null);
+  const [agent, setAgent] = useState<AgentDetails | null>(null);
   const [failed, setFailed] = useState<"missing" | "error" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState<"start" | "end" | "delete" | null>(null);
@@ -34,9 +33,7 @@ export default function AgentDetails() {
   async function load() {
     setFailed(null);
     try {
-      const [loadedAgent, list] = await Promise.all([api<Agent>(`/api/agents/${id}`), api<List<TrainingSession>>(`/api/agents/${id}/sessions`)]);
-      setAgent(loadedAgent);
-      setSessions(list.items);
+      setAgent(await api<AgentDetails>(`/api/agents/${id}`));
     } catch (error) {
       setFailed(error instanceof ApiError && error.status === 404 ? "missing" : "error");
     }
@@ -46,7 +43,8 @@ export default function AgentDetails() {
     load();
   }, [id]);
 
-  const waitingForReport = sessions?.some(reportPending) ?? false;
+  const sessions = agent?.sessions ?? [];
+  const waitingForReport = sessions.some(reportPending);
   useEffect(() => {
     if (!waitingForReport) return;
     const timer = setInterval(load, 4000);
@@ -97,7 +95,7 @@ export default function AgentDetails() {
     }
   }
 
-  const limitReached = sessions !== null && sessions.length >= SESSIONS_PER_AGENT;
+  const limitReached = sessions.length >= SESSIONS_PER_AGENT;
   const canStart = !limitReached;
 
   return <>
@@ -105,9 +103,9 @@ export default function AgentDetails() {
     <div className="page-scroll"><div className="agent-details">
       {failed === "missing" && <p className="load-error" role="alert">This agent isn’t here anymore. <Link href="/agents">Back to My Agents</Link></p>}
       {failed === "error" && <p className="load-error" role="alert">Couldn’t load this agent. <button onClick={load}>Try again</button></p>}
-      {!failed && (agent === null || sessions === null) && <div role="status" aria-label="Loading agent"><Skeleton className="skeleton-hero" /><Skeleton className="skeleton-panel" /></div>}
+      {!failed && agent === null && <div role="status" aria-label="Loading agent"><Skeleton className="skeleton-hero" /><Skeleton className="skeleton-panel" /></div>}
 
-      {!failed && agent && sessions && <>
+      {!failed && agent && <>
         <section className="agent-hero">
           <div className="agent-hero-face"><AgentAvatar name={agent.name} avatar={agent.avatar} size={128} /></div>
           <div className="agent-hero-copy">
@@ -137,17 +135,14 @@ export default function AgentDetails() {
           <section className="agent-sessions">
             <div className="sessions-heading"><h2>Sessions</h2><span>{sessions.length} of {SESSIONS_PER_AGENT}</span></div>
             {sessions.length === 0 ? <p className="empty-note">Your sessions with {agent.name} will show up here.</p>
-              : <ul className="session-list">{sessions.map((session) => {
-                const score = session.report?.overall_score ?? null;
-                return <li key={session.id}><Link className="session-row" href={`/sessions/${session.id}`}>
+              : <ul className="session-list">{sessions.map((session) => <li key={session.id}><Link className="session-row" href={`/sessions/${session.id}`}>
                   <span className="session-row-copy">
                     <span className="session-row-title" dir="auto">{session.title}</span>
                     <span className="session-row-when">{dayLabel(session.started_at)}{session.duration_seconds !== null && ` · ${durationLabel(session.duration_seconds)}`}</span>
                   </span>
-                  {score !== null ? <span className="session-row-score">{score}</span> : <span className="session-row-status">{sessionScore(session)}</span>}
+                  {session.overall_score !== null ? <span className="session-row-score">{session.overall_score}</span> : <span className="session-row-status">{sessionScore(session)}</span>}
                   <ChevronRight size={16} aria-hidden="true" />
-                </Link></li>;
-              })}</ul>}
+                </Link></li>)}</ul>}
           </section>
         </div>
 
