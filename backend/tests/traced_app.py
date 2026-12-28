@@ -3,6 +3,7 @@ spans that a local receiver got after each request."""
 
 import json
 import os
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -37,6 +38,8 @@ os.environ.update(
 
 from backstage import main
 
+assert "langchain_core" not in sys.modules, "The API must start without LangChain"
+
 # isort: split
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
@@ -44,6 +47,7 @@ from langchain.agents import create_agent
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
 from backstage.data.session import engine
+from backstage.telemetry import trace_agents
 
 
 @main.app.get("/api/broken")
@@ -72,6 +76,7 @@ class NamedModel(FakeListChatModel):
 
 @main.app.get("/api/asked")
 async def asked():
+    trace_agents()
     agent = create_agent(NamedModel(responses=["a private answer"]))
     await agent.ainvoke({"messages": [("user", "a private question")]})
 

@@ -12,7 +12,6 @@ dependencies = [
     "asyncpg>=0.30.0",
     "livekit-api>=1.0.0",
     "langgraph>=1.0",
-    "langchain-google-genai>=3.0",
     "langchain-groq>=1.0",
     "langchain>=1.2",
     "tzdata>=2026.6",

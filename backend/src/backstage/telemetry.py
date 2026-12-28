@@ -2,12 +2,12 @@
 agents' runs, model calls and tools. The voice worker adds LiveKit's calls."""
 
 import asyncio
+from functools import cache
 
 from fastapi import FastAPI
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
-from opentelemetry.instrumentation.genai.langchain import LangChainInstrumentor
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
@@ -33,12 +33,20 @@ def start_tracing(service: str, app: FastAPI | None = None) -> TracerProvider | 
     trace.set_tracer_provider(provider)
 
     SQLAlchemyInstrumentor().instrument(engine=engine.sync_engine, skip_dep_check=True)
-    LangChainInstrumentor().instrument()
     if app:
         FastAPIInstrumentor.instrument_app(
             app, excluded_urls="api/health", exclude_spans=["receive", "send"]
         )
     return provider
+
+
+@cache
+def trace_agents() -> None:
+    """Separate from start_tracing because it loads LangChain, which most API requests don't need."""
+    if settings.otel_exporter_otlp_endpoint:
+        from opentelemetry.instrumentation.genai.langchain import LangChainInstrumentor
+
+        LangChainInstrumentor().instrument()
 
 
 async def flush_traces() -> None:

@@ -20,7 +20,7 @@ from langchain_core.messages import (
     messages_to_dict,
 )
 
-from backstage.llms import configured_models, single_call_model
+from backstage.llms import CHAT, TITLES_AND_SUMMARIES, load_model, with_backup
 from backstage.schemas import AgentCard
 
 from .context import GeneralContext
@@ -45,9 +45,7 @@ def build_graph(model: BaseChatModel, fallbacks: Sequence[BaseChatModel] = ()):
 
 @lru_cache(maxsize=1)
 def get_graph():
-    models = configured_models()
-    if not models:
-        raise RuntimeError("No assistant model configured")
+    models = [load_model(name) for name in CHAT]
     return build_graph(models[0], models[1:])
 
 
@@ -113,7 +111,7 @@ async def stream_events(
 
 async def generate_title(turns: Sequence[tuple[str, str]]) -> str:
     transcript = "\n".join(f"{role}: {text}" for role, text in turns[:30])
-    response = await single_call_model().ainvoke(
+    response = await with_backup(TITLES_AND_SUMMARIES).ainvoke(
         "Write a short title, at most six words, for this conversation. "
         f"Reply with the title only, without quotes.\n\n{transcript}"
     )

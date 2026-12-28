@@ -175,7 +175,7 @@ async def send_message(
     conversation = await conversation_repository.get_general(session, conversation_id, user_id)
     if conversation is None:
         raise not_found("Conversation")
-    if not any((settings.openrouter_api_key, settings.groq_api_key, settings.gemini_api_key)):
+    if not all((settings.openrouter_api_key, settings.groq_api_key)):
         raise ApiError(503, ErrorCode.AGENT_NOT_READY, "No chat model configured.")
     from backstage.agent.general import graph as agent
     from backstage.agent.general.context import GeneralContext
@@ -244,7 +244,7 @@ async def generate_title(
     conversation_id: UUID, user_id: CurrentUser, session: DatabaseSession
 ) -> ConversationResponse:
     """Names the conversation from its messages."""
-    if not any((settings.openrouter_api_key, settings.groq_api_key, settings.gemini_api_key)):
+    if not all((settings.openrouter_api_key, settings.groq_api_key)):
         raise ApiError(503, ErrorCode.AGENT_NOT_READY, "No chat model configured.")
     conversation = await conversation_repository.get_general(session, conversation_id, user_id)
     if conversation is None:

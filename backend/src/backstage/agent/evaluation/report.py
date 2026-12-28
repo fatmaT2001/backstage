@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel, Field
 
 from backstage.data.models import TrainingAgent
-from backstage.llms import report_model
+from backstage.llms import REPORTS, with_backup
 
 from .prompt import build_prompt
 
@@ -84,5 +84,5 @@ def transcript_text(agent: TrainingAgent, lines: Sequence[tuple[str, str]]) -> s
 
 async def write_report(agent: TrainingAgent, lines: Sequence[tuple[str, str]]) -> dict:
     prompt = build_prompt(agent, transcript_text(agent, lines))
-    evaluation = await report_model(Evaluation).ainvoke(prompt)
+    evaluation = await with_backup(REPORTS, Evaluation).ainvoke(prompt)
     return to_report(agent.training_objectives, evaluation)

@@ -7,7 +7,7 @@ from uuid import UUID
 from backstage.data.repositories.conversations import ConversationRepository
 from backstage.data.repositories.messages import MessageRepository
 from backstage.data.session import SessionFactory
-from backstage.llms import single_call_model
+from backstage.llms import TITLES_AND_SUMMARIES, with_backup
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ async def summarize_old_messages(conversation_id: UUID) -> tuple[str, int] | Non
     old = rows[:-KEEP_RECENT]
     transcript = "\n".join(f"{row.role}: {row.content}" for row in old)
     try:
-        response = await single_call_model().ainvoke(
+        response = await with_backup(TITLES_AND_SUMMARIES).ainvoke(
             "Update the running summary of a conversation between a user and Backstage, the "
             "assistant that creates practice partners for their real conversations. Keep what "
             "matters for continuing it: what they want to practice, partners created or "

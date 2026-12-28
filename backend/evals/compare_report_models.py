@@ -13,12 +13,12 @@ from backstage.agent.evaluation.prompt import build_prompt
 from backstage.agent.evaluation.report import Evaluation, transcript_text
 from backstage.config import settings
 from backstage.data.models import Difficulty, TrainingAgent
-from backstage.llms import _model
+from backstage.llms import load_model
 
 RESULTS = Path(__file__).parent / "results" / "report_models.md"
 
 MODELS = {
-    f"Muse ({settings.openrouter_chat_model})": "muse",
+    f"Muse ({settings.openrouter_chat_model})": "muse_low",
     f"gpt-oss ({settings.groq_chat_model} on Groq)": "groq",
 }
 
@@ -185,7 +185,7 @@ def render(evaluation: Evaluation, lines: list[tuple[str, str]]) -> str:
 async def run(provider: str, prompt: str) -> tuple[float, Evaluation | Exception]:
     started = time.perf_counter()
     try:
-        evaluation = await _model(provider).with_structured_output(Evaluation).ainvoke(prompt)
+        evaluation = await load_model(provider).with_structured_output(Evaluation).ainvoke(prompt)
     except Exception as error:  # noqa: BLE001 - a failing model is a result here
         evaluation = error
     return time.perf_counter() - started, evaluation

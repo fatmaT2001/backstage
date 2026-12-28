@@ -50,7 +50,7 @@ def test_invalid_input_gets_the_error_shape(client):
 
 @pytest.mark.parametrize("path", ["messages", "voice"])
 def test_chat_and_voice_check_the_conversation_then_say_not_ready(client, monkeypatch, path):
-    for key in ("openrouter_api_key", "groq_api_key", "gemini_api_key", "livekit_url"):
+    for key in ("openrouter_api_key", "groq_api_key", "livekit_url"):
         monkeypatch.setattr(settings, key, "")
     monkeypatch.setattr(
         conversations.conversation_repository,
