@@ -1,3 +1,4 @@
+import sys
 from collections.abc import AsyncIterator
 from uuid import uuid4
 
@@ -15,17 +16,25 @@ def _async_database_url(url: str) -> str:
     return url
 
 
-# Supabase's transaction pooler shares server connections between clients, so asyncpg must not
-# cache prepared statements, and the pooler (not SQLAlchemy) holds the connections.
-# Errors leave out query parameters, which can hold conversation content.
+if sys.platform == "win32":
+    pool_options = {"poolclass": NullPool}
+else:
+    pool_options = {
+        "pool_size": 5,
+        "max_overflow": 5,
+        "pool_pre_ping": True,
+        "pool_recycle": 300,
+    }
+
 engine = create_async_engine(
     _async_database_url(settings.database_url),
-    poolclass=NullPool,
-    hide_parameters=True,
+    hide_parameters=True,  # They can hold conversation content.
+    # Supabase's transaction pooler doesn't support cached prepared statements.
     connect_args={
         "statement_cache_size": 0,
         "prepared_statement_name_func": lambda: f"__asyncpg_{uuid4()}__",
     },
+    **pool_options,
 )
 SessionFactory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
 
