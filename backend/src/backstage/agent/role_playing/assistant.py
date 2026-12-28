@@ -94,6 +94,7 @@ class RolePlayingAgent(Agent):
             chat_ctx = self.chat_ctx.copy()
             chat_ctx.add_message(role="system", content=TIME_NOTE.format(minutes=minutes))
             await self.update_chat_ctx(chat_ctx)
+            logger.info("[role play] time note sent: %s minutes left", minutes)
 
 
 async def build_session(
