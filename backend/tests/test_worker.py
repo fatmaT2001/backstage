@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from opentelemetry.sdk.trace import TracerProvider
 
 from backstage.voice import VoiceJob
 
@@ -52,7 +53,10 @@ async def test_dispatch_routes_one_session_and_refreshes_browser(kind, monkeypat
     builder = AsyncMock(return_value=(session, agent))
     monkeypatch.setitem(worker.SESSION_BUILDERS, kind, builder)
     monkeypatch.setattr(worker.krisp, "voice_isolation", lambda: None)
-    await worker.dispatch(ctx)
+    tracer = TracerProvider().get_tracer("test")
+    with tracer.start_as_current_span("job_entrypoint") as span:
+        await worker.dispatch(ctx)
+    assert span.name == {"general": "general call", "role_playing": "role playing"}[kind]
     builder.assert_called_once()
     assert builder.call_args.args[:2] == (ctx, job)
     await builder.call_args.args[2]()

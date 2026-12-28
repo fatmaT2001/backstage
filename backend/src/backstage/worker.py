@@ -5,6 +5,7 @@ from multiprocessing.util import Finalize
 
 from livekit.agents import AgentServer, AgentSession, JobContext, JobProcess, cli, room_io
 from livekit.plugins import krisp, silero
+from opentelemetry import trace
 
 from backstage.agent.general.assistant import build_session as general_session
 from backstage.agent.role_playing.assistant import build_session as role_playing_session
@@ -15,6 +16,7 @@ from backstage.voice import AGENT_NAME, VoiceJob
 
 # Register each voice pipeline here when ready. Never substitute a different agent.
 SESSION_BUILDERS = {"general": general_session, "role_playing": role_playing_session}
+TRACE_NAMES = {"general": "general call", "role_playing": "role playing"}
 
 
 @cache
@@ -55,6 +57,8 @@ async def dispatch(ctx: JobContext) -> None:
     build_session = SESSION_BUILDERS.get(job.agent_type)
     if build_session is None:
         raise ValueError(f"Voice flow unavailable: {job.agent_type}")
+    # The current span is the call's top one, which LiveKit names job_entrypoint.
+    trace.get_current_span().update_name(TRACE_NAMES[job.agent_type])
 
     async def refresh() -> None:
         await ctx.room.local_participant.publish_data(b"changed", topic="backstage.refresh")
