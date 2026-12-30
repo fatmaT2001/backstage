@@ -335,6 +335,7 @@ dependencies = [
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-instrumentation-fastapi" },
     { name = "opentelemetry-instrumentation-genai-langchain" },
+    { name = "opentelemetry-instrumentation-logging" },
     { name = "opentelemetry-instrumentation-sqlalchemy" },
     { name = "opentelemetry-sdk" },
     { name = "pydantic-settings" },
@@ -348,6 +349,7 @@ dependencies = [
 agent = [
     { name = "livekit-agents", extra = ["langchain", "silero", "speechmatics"] },
     { name = "livekit-plugins-krisp" },
+    { name = "opentelemetry-instrumentation-system-metrics" },
 ]
 
 [package.dev-dependencies]
@@ -372,7 +374,9 @@ requires-dist = [
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.45.3" },
     { name = "opentelemetry-instrumentation-fastapi", specifier = ">=0.66b3" },
     { name = "opentelemetry-instrumentation-genai-langchain", specifier = ">=1.3b0" },
+    { name = "opentelemetry-instrumentation-logging", specifier = ">=0.66b3" },
     { name = "opentelemetry-instrumentation-sqlalchemy", specifier = ">=0.66b3" },
+    { name = "opentelemetry-instrumentation-system-metrics", marker = "extra == 'agent'", specifier = ">=0.66b3" },
     { name = "opentelemetry-sdk", specifier = ">=1.45.3" },
     { name = "pydantic-settings", specifier = ">=2.7.0" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10.0" },
@@ -2151,6 +2155,20 @@ wheels = [
 ]
 
 [[package]]
+name = "opentelemetry-instrumentation-logging"
+version = "0.66b3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-instrumentation" },
+    { name = "opentelemetry-semantic-conventions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/11/a7/49fe21b1d5d5165b2acf187cb55da14df9a5f9604dea2a5ff217eb6a230c/opentelemetry_instrumentation_logging-0.66b3.tar.gz", hash = "sha256:d57b5bf6736f64ffe517647cba93be9d2e76b88178395e375fa887c903bbe78d", size = 20349, upload-time = "2026-12-01T09:41:33.507Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c2/38/5df607547a0b3f4764008930125153bb8b279a7c02c1f78c3569cd0c61eb/opentelemetry_instrumentation_logging-0.66b3-py3-none-any.whl", hash = "sha256:be774857e9cca1cfa07afbd8310fbf80746b410c4c298e0774d3722cc016b363", size = 15927, upload-time = "2026-12-01T09:40:52.702Z" },
+]
+
+[[package]]
 name = "opentelemetry-instrumentation-sqlalchemy"
 version = "0.66b3"
 source = { registry = "https://pypi.org/simple" }
@@ -2164,6 +2182,21 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/f4/a4/79760ad69fd764d39d105bf52ee00cde60f918e8bb61e633a1b2324a69f4/opentelemetry_instrumentation_sqlalchemy-0.66b3.tar.gz", hash = "sha256:f4a19f52f169640bfe3705cb6bd84e9b4184e1df3da152334df377c87da59bf9", size = 18181, upload-time = "2026-12-01T09:41:41.375Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/6b/98/cd120cb2fa29312f753f37606e4ca46b2e871d463d60de6e42c1771762c8/opentelemetry_instrumentation_sqlalchemy-0.66b3-py3-none-any.whl", hash = "sha256:2249a35d7f63f576a7d90ee73c2f3f96f738dac05af2e5c6ccb53d70d2107434", size = 14424, upload-time = "2026-12-01T09:41:04.249Z" },
+]
+
+[[package]]
+name = "opentelemetry-instrumentation-system-metrics"
+version = "0.66b3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-instrumentation" },
+    { name = "opentelemetry-semantic-conventions" },
+    { name = "psutil" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/9a/ff/0c8834081bed8c6211b1919fc6ba80ec657ea35a3fc7ea78748b5da26f23/opentelemetry_instrumentation_system_metrics-0.66b3.tar.gz", hash = "sha256:58fd7b915d6c12ab643b1575df64429e0b267fd266bccaa074fffaaef744ce61", size = 17209, upload-time = "2026-12-01T09:41:43.463Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/08/67/c3079c3e0f565d1f00d4f90aa586190f14c94b8af78603c9432ff02c415b/opentelemetry_instrumentation_system_metrics-0.66b3-py3-none-any.whl", hash = "sha256:e66e94fc91abade5523690ad26c48a9f653082dd76f15f2139741fe45ebfb7ca", size = 13912, upload-time = "2026-12-01T09:41:07.331Z" },
 ]
 
 [[package]]

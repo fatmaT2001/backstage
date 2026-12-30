@@ -11,7 +11,7 @@ from backstage.agent.general.assistant import build_session as general_session
 from backstage.agent.role_playing.assistant import build_session as role_playing_session
 from backstage.config import settings
 from backstage.llms import CHAT, load_model
-from backstage.telemetry import start_tracing
+from backstage.telemetry import providers, start_metrics, start_tracing
 from backstage.voice import AGENT_NAME, VoiceJob
 
 # Register each voice pipeline here when ready. Never substitute a different agent.
@@ -24,7 +24,9 @@ def trace_calls() -> None:
     provider = start_tracing("backstage-voice")
     if provider:
         set_tracer_provider(provider, allow_pii=False)
-        Finalize(None, provider.shutdown, exitpriority=0)
+        start_metrics(provider.resource)
+        for started in providers:
+            Finalize(None, started.shutdown, exitpriority=0)
 
 
 def prewarm(proc: JobProcess) -> None:

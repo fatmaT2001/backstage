@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from backstage.api import agents, conversations, me, sessions
 from backstage.config import settings
 from backstage.errors import ApiError, ErrorCode
-from backstage.telemetry import flush_traces, start_tracing
+from backstage.telemetry import flush_telemetry, start_tracing
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("backstage")
@@ -19,13 +19,13 @@ logger = logging.getLogger("backstage")
 
 class BackstageAPI(FastAPI):
     async def __call__(self, scope, receive, send) -> None:
-        """Vercel can freeze the process once this returns, so the traces go out first. The user
-        already has the whole response by then."""
+        """Vercel can freeze the process once this returns, so the traces and logs go out first. The
+        user already has the whole response by then."""
         try:
             await super().__call__(scope, receive, send)
         finally:
             if scope["type"] == "http":
-                await flush_traces()
+                await flush_telemetry()
 
 
 # Vercel sends only /api/* to this service, so the docs live there too.

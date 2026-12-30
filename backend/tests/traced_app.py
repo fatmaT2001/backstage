@@ -1,5 +1,5 @@
 """Run by test_telemetry.py in its own process, since tracing is set up once, at import. Prints the
-spans that a local receiver got after each request."""
+spans that a local receiver got after each request, and the logs."""
 
 import json
 import os
@@ -7,17 +7,24 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsServiceRequest
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
 received = []
+logs = []
 
 
 class Receiver(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
-        for resource in ExportTraceServiceRequest.FromString(body).resource_spans:
-            for scope in resource.scope_spans:
-                received.extend(scope.spans)
+        if self.path == "/v1/logs":
+            for resource in ExportLogsServiceRequest.FromString(body).resource_logs:
+                for scope in resource.scope_logs:
+                    logs.extend(scope.log_records)
+        else:
+            for resource in ExportTraceServiceRequest.FromString(body).resource_spans:
+                for scope in resource.scope_spans:
+                    received.extend(scope.spans)
         self.send_response(200)
         self.end_headers()
 
@@ -34,6 +41,7 @@ os.environ.update(
     OTEL_EXPORTER_OTLP_HEADERS="",
     # Long enough that only the flush can export.
     OTEL_BSP_SCHEDULE_DELAY="600000",
+    OTEL_BLRP_SCHEDULE_DELAY="600000",
 )
 
 from backstage import main
@@ -52,7 +60,7 @@ from backstage.telemetry import trace_agents
 
 @main.app.get("/api/broken")
 async def broken():
-    raise RuntimeError("broken")
+    raise RuntimeError("a secret line")
 
 
 @main.app.get("/api/streamed")
@@ -88,4 +96,6 @@ for path in ("me", "broken", "streamed", "queried", "asked", "health"):
     client.get(f"/api/{path}")
     result[path] = [span.name for span in received]
     assert "private" not in str(received)
+assert "secret" not in str(logs)
+result["logs"] = [log.body.string_value for log in logs]
 print(json.dumps(result))

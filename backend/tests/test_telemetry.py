@@ -1,4 +1,4 @@
-"""Each request's trace leaves before the request ends, because Vercel can freeze the process."""
+"""Each request's trace and logs leave before the request ends, because Vercel can freeze the process."""
 
 import json
 import subprocess
@@ -23,4 +23,5 @@ def test_every_request_is_exported_as_it_ends():
         "queried": ["connect", "GET /api/queried"],
         "asked": ["chat fake", "invoke_agent", "GET /api/asked"],
         "health": [],
+        "logs": ["GET /api/broken failed", "GET /api/queried failed"],
     }
