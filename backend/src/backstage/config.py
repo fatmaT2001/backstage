@@ -21,9 +21,6 @@ class Settings(BaseSettings):
     # Without an endpoint, tracing is off.
     otel_exporter_otlp_endpoint: str = ""
     otel_exporter_otlp_headers: str = ""
-    # Without a key, nothing goes to LangSmith.
-    langsmith_api_key: str = ""
-    langsmith_project: str = "backstage"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

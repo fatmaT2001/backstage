@@ -12,8 +12,4 @@ class GeneralContext:
     @property
     def config(self) -> dict:
         """The tools read the user from here."""
-        return {
-            "run_name": "general chat",
-            "configurable": {"user_id": str(self.user_id)},
-            "recursion_limit": 16,
-        }
+        return {"configurable": {"user_id": str(self.user_id)}, "recursion_limit": 16}

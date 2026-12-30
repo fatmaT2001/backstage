@@ -29,7 +29,6 @@ dependencies = [
 agent = [
     "livekit-agents[langchain,silero,speechmatics]>=1.9.0",
     "livekit-plugins-krisp>=0.5.1",
-    "langsmith[livekit]>=0.16.10",
 ]
 
 [dependency-groups]

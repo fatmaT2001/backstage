@@ -2,11 +2,40 @@
 spans that a local receiver got after each request."""
 
 import json
+import os
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from receiver import grafana, langsmith_runs
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
-# isort: split
+received = []
+
+
+class Receiver(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        for resource in ExportTraceServiceRequest.FromString(body).resource_spans:
+            for scope in resource.scope_spans:
+                received.extend(scope.spans)
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+receiver = HTTPServer(("127.0.0.1", 0), Receiver)
+threading.Thread(target=receiver.serve_forever, daemon=True).start()
+os.environ.update(
+    DATABASE_URL="postgresql://user:password@127.0.0.1:1/test",
+    SUPABASE_URL="https://example.supabase.co",
+    OTEL_EXPORTER_OTLP_ENDPOINT=f"http://127.0.0.1:{receiver.server_port}",
+    OTEL_EXPORTER_OTLP_HEADERS="",
+    # Long enough that only the flush can export.
+    OTEL_BSP_SCHEDULE_DELAY="600000",
+)
+
 from backstage import main
 
 assert "langchain_core" not in sys.modules, "The API must start without LangChain"
@@ -55,11 +84,8 @@ async def asked():
 client = TestClient(main.app, raise_server_exceptions=False)
 result = {}
 for path in ("me", "broken", "streamed", "queried", "asked", "health"):
-    grafana.clear()
-    langsmith_runs.clear()
+    received.clear()
     client.get(f"/api/{path}")
-    result[path] = [span.name for span in grafana]
-    assert "private" not in str(grafana)
-    for text in (b"a private question", b"a private answer"):
-        assert (text in langsmith_runs) == (path == "asked"), (path, text)
+    result[path] = [span.name for span in received]
+    assert "private" not in str(received)
 print(json.dumps(result))

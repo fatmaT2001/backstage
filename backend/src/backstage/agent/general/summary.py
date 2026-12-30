@@ -39,8 +39,7 @@ async def summarize_old_messages(conversation_id: UUID) -> tuple[str, int] | Non
             "matters for continuing it: what they want to practice, partners created or "
             "deleted, decisions and open questions. Write a few short sentences in English.\n\n"
             f"Summary so far:\n{conversation.summary or 'None yet.'}\n\n"
-            f"Newer messages:\n{transcript}",
-            {"run_name": "summary"},
+            f"Newer messages:\n{transcript}"
         )
     except Exception:
         logger.exception("[summary] failed")

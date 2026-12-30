@@ -346,7 +346,6 @@ dependencies = [
 
 [package.optional-dependencies]
 agent = [
-    { name = "langsmith", extra = ["livekit"] },
     { name = "livekit-agents", extra = ["langchain", "silero", "speechmatics"] },
     { name = "livekit-plugins-krisp" },
 ]
@@ -367,7 +366,6 @@ requires-dist = [
     { name = "langchain-groq", specifier = ">=1.0" },
     { name = "langchain-openai", specifier = ">=1.8.8" },
     { name = "langgraph", specifier = ">=1.0" },
-    { name = "langsmith", extras = ["livekit"], marker = "extra == 'agent'", specifier = ">=0.16.10" },
     { name = "livekit-agents", extras = ["langchain", "silero", "speechmatics"], marker = "extra == 'agent'", specifier = ">=1.9.0" },
     { name = "livekit-api", specifier = ">=1.0.0" },
     { name = "livekit-plugins-krisp", marker = "extra == 'agent'", specifier = ">=0.5.1" },
@@ -389,15 +387,6 @@ dev = [
     { name = "pytest", specifier = ">=8.0.0" },
     { name = "pytest-asyncio", specifier = ">=0.24.0" },
     { name = "ruff", specifier = ">=0.8.0" },
-]
-
-[[package]]
-name = "cachetools"
-version = "8.0.5"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/70/8f/a366660659cbbb76e9667021694495a74d4078074320cd6d757aeaa79fa2/cachetools-8.0.5.tar.gz", hash = "sha256:cc2dbc2ee6c37e275b479eb2d3600582ac084a2018c19d2365be32f039264300", size = 55050, upload-time = "2026-12-01T22:56:24.833Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/57/5b/ccd719f903d8b6afef153162b51d90fb39fd3fa839203f717b61b6bf1594/cachetools-8.0.5-py3-none-any.whl", hash = "sha256:bfde872a3964b249d4d8ff61a426010e44b2fa95c1984685831f84ceb678dca6", size = 19843, upload-time = "2026-12-01T22:56:23.294Z" },
 ]
 
 [[package]]
@@ -1471,15 +1460,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/eb/b2/68ed260c4dd3304edac8b9075e30f93a458d7d8005c915bb61c33b38687b/langsmith-0.16.10.tar.gz", hash = "sha256:7058a4a338d97f8a52b1f55e4c8478b1568e6aff5158caaf0497df73f8b64173", size = 5203386, upload-time = "2026-12-08T10:15:56.767Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/7a/0e/6be67a37b9ab730f87fd46850c72d622092d4139d0e7903c911229c9869d/langsmith-0.16.10-py3-none-any.whl", hash = "sha256:16c659a6cb2a22d070f5b9c39c2c2b034f478e9effbbafaae47025d842a4ab6b", size = 1104967, upload-time = "2026-12-08T10:15:54.172Z" },
-]
-
-[package.optional-dependencies]
-livekit = [
-    { name = "cachetools" },
-    { name = "livekit-agents" },
-    { name = "opentelemetry-api" },
-    { name = "opentelemetry-exporter-otlp-proto-http" },
-    { name = "opentelemetry-sdk" },
 ]
 
 [[package]]
